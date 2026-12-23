@@ -15,10 +15,11 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - A custom web page on Cloudflare, behind one shared password. No accounts.
 - The name is `gfedschedule`.
 - Four shifts, every day of the year: Day (D1) 6a-4p, D2 10a-8p, Evening 4p-2a, Night 8p-6a.
-- People type their name. You can add your name to a shift a colleague already has.
+- People type their last name. You can add your name to a shift a colleague already has.
 - No points, no game, no scoreboard. Instead: hours, a D1/D2/E/N breakdown, and weekends.
 - It must output a list that can be copied.
 - The owner has an admin mode, with its own password, that can change anyone's shifts.
+- Open shifts are green so they stand out. Taken shifts are plain, and your own are blue.
 - Keep it to one simple screen. An early version with per-person colors, swap requests and warnings was rejected as far too complex.
 
 ## Choices made while building, not confirmed

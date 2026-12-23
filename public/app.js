@@ -118,7 +118,7 @@ async function send(key, name, action, { sawOpen = false, admin = false } = {}) 
 async function tap(key) {
   if (state.admin) { openEdit(key); return; }
   const me = myName();
-  if (!me) { toast('Type your name at the top first.'); $('nm').focus(); return; }
+  if (!me) { toast('Type your last name at the top first.'); $('nm').focus(); return; }
   const names = state.claims[key] || [];
   if (names.some((n) => same(n, me))) {
     if (await send(key, me, 'remove')) {
@@ -211,6 +211,11 @@ function renderTally() {
   $('tally').innerHTML = COLS.map(([name, get]) => `<div><dt>${name}</dt><dd>${get(t)}</dd></div>`).join('');
 }
 
+// On a phone a shift box fits about eight letters, so longer names get smaller text there instead of breaking mid-word.
+function fit(name) {
+  const longest = Math.max(...name.split(/[\s-]/).map((w) => w.length));
+  return longest > 9 ? ' longer' : longest > 8 ? ' long' : '';
+}
 function renderCalendar() {
   const me = myName();
   let h = `<table><thead><tr><th scope="col"></th>${SHIFTS.map((s) => `<th scope="col">${s.id === 'D' ? 'Day (D1)' : s.name}<small>${s.time}</small></th>`).join('')}</tr></thead><tbody>`;
@@ -220,7 +225,7 @@ function renderCalendar() {
     for (const s of SHIFTS) {
       const k = `${ym()}-${pad(d)}|${s.id}`, who = state.claims[k];
       const cls = !who ? '' : me && who.some((n) => same(n, me)) ? ' taken mine' : ' taken';
-      const inner = !who ? '<span>Open</span>' : who.map((n, i) => `<span class="${me && same(n, me) ? 'me' : ''}${i ? ' also' : ''}">${i ? '+ ' : ''}${esc(n)}</span>`).join('');
+      const inner = !who ? '<span>Open</span>' : who.map((n, i) => `<span class="${me && same(n, me) ? 'me' : ''}${i ? ' also' : ''}${fit(n)}">${i ? '+ ' : ''}${esc(n)}</span>`).join('');
       h += `<td><button class="slot${cls}" data-act="slot" data-key="${k}"${busy.has(k) ? ' aria-busy="true"' : ''} aria-label="${esc(label(k))}, ${who ? esc(who.join(' and ')) : 'open'}">${inner}</button></td>`;
     }
     h += '</tr>';
