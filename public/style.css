@@ -2,14 +2,14 @@
   color-scheme: light;
   --plane: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
   --hair: #e7e7e7; --base: #c2c2c2; --weekend: #f4f4f4;
-  --taken: #ececec; --me: #257de0;
+  --taken: #ececec; --me: #257de0; --open: #17703f;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
     --plane: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
     --hair: #303030; --base: #474747; --weekend: #212121;
-    --taken: #2e2e2e; --me: #338ced;
+    --taken: #2e2e2e; --me: #338ced; --open: #6fd39b;
   }
 }
 * { box-sizing: border-box; }
@@ -49,11 +49,12 @@ tr.wk th, tr.wk td { border-top: 1px solid var(--base); }
 
 .slot {
   display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 40px;
-  padding: 3px 8px; border-radius: 6px; border: 1px dashed var(--base); background: none;
-  cursor: pointer; text-align: left; font-size: .9rem; line-height: 1.25; color: var(--ink2);
+  padding: 3px 8px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--open) 35%, var(--surface));
+  background: color-mix(in srgb, var(--open) 11%, var(--surface));
+  cursor: pointer; text-align: left; font-size: .9rem; line-height: 1.25; font-weight: 600; color: var(--open);
 }
 .slot span { display: block; max-width: 100%; overflow-wrap: anywhere; }
-.slot.taken { border: 1px solid var(--base); color: var(--ink); }
+.slot.taken { border-color: var(--hair); background: var(--surface); color: var(--ink); font-weight: 400; }
 .slot.mine { border: 2px solid var(--me); background: color-mix(in srgb, var(--me) 18%, var(--surface)); }
 .slot .me { font-weight: 700; }
 .slot .also { font-size: .82rem; }
@@ -61,8 +62,11 @@ tr.wk th, tr.wk td { border-top: 1px solid var(--base); }
   thead th:first-child { width: 54px; }
   tbody th { padding-left: 6px; font-size: .82rem; }
   td { padding: 2px; }
-  .slot { padding: 3px 5px; font-size: .84rem; line-height: 1.2; }
+  .slot { padding: 3px 4px; font-size: .84rem; line-height: 1.2; }
   .slot .also { font-size: .78rem; }
+  .slot .long { font-size: .7rem; letter-spacing: -.01em; }
+  .slot .longer { font-size: .61rem; letter-spacing: -.02em; }
+  .slot .me.longer { font-weight: 600; letter-spacing: -.04em; }
 }
 
 .tally { display: grid; grid-template-columns: repeat(6, 1fr) 1.45fr; max-width: 520px; margin: 12px 0 0; padding: 8px 0; background: var(--surface); border: 1px solid var(--hair); border-radius: 10px; }
@@ -108,4 +112,22 @@ textarea { width: 100%; min-height: 440px; resize: vertical; background: var(--s
 .gate input { width: 100%; padding: 11px 12px; border: 1px solid var(--base); border-radius: 8px; background: var(--surface); }
 .gate .btn { width: 100%; margin-top: 10px; padding: 11px 14px; }
 .gate p { margin: 10px 0 0; }
+
+.btn.quiet { background: none; color: var(--ink); border-color: var(--base); }
+.btn:disabled { opacity: .5; }
+.link { border: 0; background: none; padding: 0; color: var(--ink2); text-decoration: underline; cursor: pointer; }
+.foot { margin: 22px 0 0; font-size: .85rem; }
+.adminbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 0; padding: 8px 8px 8px 12px; border: 2px solid var(--me); border-radius: 10px; background: color-mix(in srgb, var(--me) 12%, var(--surface)); font-size: .92rem; }
+dialog { width: min(360px, calc(100vw - 24px)); padding: 16px; border: 1px solid var(--base); border-radius: 12px; background: var(--surface); color: var(--ink); }
+dialog::backdrop { background: rgb(0 0 0 / .45); }
+dialog h2 { font-size: 1.15rem; margin: 0 0 12px; }
+dialog label { display: block; font-weight: 600; margin-bottom: 6px; }
+dialog input { flex: 1; width: 100%; min-width: 0; padding: 9px 11px; border: 1px solid var(--base); border-radius: 8px; background: var(--surface); }
+dialog .row { display: flex; justify-content: flex-end; gap: 8px; }
+dialog .msg { min-height: 1.45em; margin: 10px 0; font-size: .92rem; }
+dialog .msg .link { color: inherit; font-weight: 700; }
+#editnames { list-style: none; margin: 0 0 16px; padding: 0; }
+#editnames li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--hair); }
+#editnames span { min-width: 0; overflow-wrap: anywhere; }
+#editnames .none { color: var(--ink2); padding: 8px 0; }
 [hidden] { display: none !important; }

@@ -15,9 +15,11 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - A custom web page on Cloudflare, behind one shared password. No accounts.
 - The name is `gfedschedule`.
 - Four shifts, every day of the year: Day (D1) 6a-4p, D2 10a-8p, Evening 4p-2a, Night 8p-6a.
-- People type their name. You can add your name to a shift a colleague already has.
+- People type their last name. You can add your name to a shift a colleague already has.
 - No points, no game, no scoreboard. Instead: hours, a D1/D2/E/N breakdown, and weekends.
 - It must output a list that can be copied.
+- The owner has an admin mode, with its own password, that can change anyone's shifts.
+- Open shifts are green so they stand out. Taken shifts are plain, and your own are blue.
 - Keep it to one simple screen. An early version with per-person colors, swap requests and warnings was rejected as far too complex.
 
 ## Choices made while building, not confirmed
@@ -39,3 +41,5 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - The page checks for changes every 10 seconds in use, every minute when idle, and never when hidden.
 - The sign-in cookie lasts 180 days and is signed with the password, so changing the password signs everyone out. Twenty wrong tries from one address in 15 minutes locks that address out for up to 15 minutes.
 - If `PASSCODE` is missing, the server refuses everyone.
+- Admin mode uses a second secret, `ADMIN_PASSCODE`, and a second cookie that lasts 30 days. It stays off if that secret is missing or the same as `PASSCODE`. In admin mode a tap on any shift opens a box to add or remove names, and "Recent changes" says the admin did it.
+- Without admin mode, people can still change a colleague's shifts by typing that colleague's name. There are no accounts, so the server cannot tell who is who.

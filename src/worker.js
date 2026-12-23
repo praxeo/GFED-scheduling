@@ -7,6 +7,8 @@ import faviconSvg from '../public/favicon.svg';
 const SHIFTS = ['D', 'D2', 'E', 'N'];
 const COOKIE = 'gfed';
 const COOKIE_DAYS = 180;
+const ADMIN_COOKIE = 'gfed_admin';
+const ADMIN_DAYS = 30;
 const MAX_WRONG = 20; // wrong passwords allowed per address in WINDOW (a hospital network can share one address)
 const WINDOW = 15 * 60 * 1000;
 const UNDO_WINDOW = 2 * 60 * 1000;
@@ -32,6 +34,11 @@ export class Calendar extends DurableObject {
       INSERT OR IGNORE INTO meta VALUES ('rev', 0);
       CREATE TABLE IF NOT EXISTS wrong_passwords (ip TEXT NOT NULL, at INTEGER NOT NULL);
     `);
+    // Added after the first release, so a calendar that already has shifts in it gets the columns here.
+    const have = this.sql.exec(`PRAGMA table_info(claims)`).toArray().map((c) => c.name);
+    for (const col of ['added_by_admin', 'removed_by_admin']) {
+      if (!have.includes(col)) this.sql.exec(`ALTER TABLE claims ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
+    }
   }
 
   rev() { return this.sql.exec(`SELECT v FROM meta WHERE k = 'rev'`).one().v; }
@@ -53,18 +60,18 @@ export class Calendar extends DurableObject {
   }
 
   /** `sawOpen` is true when the person tapped a shift their screen showed as open. */
-  add(day, shift, name, sawOpen) {
+  add(day, shift, name, sawOpen, byAdmin = false) {
     const names = this.namesOn(day, shift);
     if (!names.some((n) => nameKey(n) === nameKey(name))) {
       if (sawOpen && names.length) return { result: 'taken', names };
-      this.sql.exec(`INSERT INTO claims (day, shift, name, key, added_at) VALUES (?, ?, ?, ?, ?)`, day, shift, name, nameKey(name), Date.now());
+      this.sql.exec(`INSERT INTO claims (day, shift, name, key, added_at, added_by_admin) VALUES (?, ?, ?, ?, ?, ?)`, day, shift, name, nameKey(name), Date.now(), byAdmin ? 1 : 0);
       this.changed();
     }
     return { result: 'added', names: names.filter((n) => nameKey(n) !== nameKey(name)) };
   }
 
-  remove(day, shift, name) {
-    const done = this.sql.exec(`UPDATE claims SET removed_at = ? WHERE day = ? AND shift = ? AND key = ? AND removed_at IS NULL`, Date.now(), day, shift, nameKey(name));
+  remove(day, shift, name, byAdmin = false) {
+    const done = this.sql.exec(`UPDATE claims SET removed_at = ?, removed_by_admin = ? WHERE day = ? AND shift = ? AND key = ? AND removed_at IS NULL`, Date.now(), byAdmin ? 1 : 0, day, shift, nameKey(name));
     if (done.rowsWritten) this.changed();
     return { result: 'removed' };
   }
@@ -75,16 +82,16 @@ export class Calendar extends DurableObject {
     if (this.namesOn(day, shift).some((n) => nameKey(n) === key)) return { result: 'restored' };
     const last = this.sql.exec(`SELECT id FROM claims WHERE day = ? AND shift = ? AND key = ? AND removed_at > ? ORDER BY removed_at DESC, id DESC LIMIT 1`, day, shift, key, Date.now() - UNDO_WINDOW).toArray()[0];
     if (!last) return { result: 'too_late' };
-    this.sql.exec(`UPDATE claims SET removed_at = NULL WHERE id = ?`, last.id);
+    this.sql.exec(`UPDATE claims SET removed_at = NULL, removed_by_admin = 0 WHERE id = ?`, last.id);
     this.changed();
     return { result: 'restored' };
   }
 
   log() {
     return this.sql.exec(`
-      SELECT added_at AS at, 'took' AS did, name, day, shift, id FROM claims
-      UNION ALL SELECT removed_at, 'gave back', name, day, shift, id FROM claims WHERE removed_at IS NOT NULL
-      ORDER BY at DESC, id DESC LIMIT 100`).toArray().map(({ id, ...r }) => r);
+      SELECT added_at AS at, 'took' AS did, added_by_admin AS admin, name, day, shift, id FROM claims
+      UNION ALL SELECT removed_at, 'gave back', removed_by_admin, name, day, shift, id FROM claims WHERE removed_at IS NOT NULL
+      ORDER BY at DESC, id DESC LIMIT 100`).toArray().map(({ id, ...r }) => ({ ...r, admin: r.admin === 1 }));
   }
 
   /** False once an address has had too many wrong passwords recently. Counts this attempt if it was wrong. */
@@ -105,15 +112,22 @@ async function sameText(a, b) {
   const [x, y] = await Promise.all([crypto.subtle.digest('SHA-256', enc.encode(a)), crypto.subtle.digest('SHA-256', enc.encode(b))]);
   return crypto.subtle.timingSafeEqual(x, y);
 }
-async function sign(text, passcode) {
-  const key = await crypto.subtle.importKey('raw', enc.encode(`gfed-cookie:${passcode}`), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+async function sign(text, secret) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return hex(await crypto.subtle.sign('HMAC', key, enc.encode(text)));
 }
-async function signedIn(request, passcode) {
-  const value = (request.headers.get('Cookie') || '').split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) || '';
+const everyoneSecret = (passcode) => `gfed-cookie:${passcode}`;
+const adminSecret = (adminCode) => `gfed-admin-cookie:${adminCode}`;
+
+async function makeCookie(name, days, secret) {
+  const expires = String(Date.now() + days * 864e5);
+  return `${name}=${expires}.${await sign(expires, secret)}; Path=/; Max-Age=${days * 86400}; HttpOnly; Secure; SameSite=Lax`;
+}
+async function hasCookie(request, name, secret) {
+  const value = (request.headers.get('Cookie') || '').split(/;\s*/).find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1) || '';
   const [expires, mac] = value.split('.');
   if (!mac || !(Number(expires) > Date.now())) return false;
-  return sameText(mac, await sign(expires, passcode));
+  return sameText(mac, await sign(expires, secret));
 }
 
 /* ---------- The page itself. Holds no schedule data, so it needs no password. ---------- */
@@ -138,10 +152,10 @@ function servePage(request, path) {
 }
 
 /* ---------- Requests ---------- */
-const json = (body, status = 200, headers = {}) =>
+const json = (body, status = 200, cookies = []) =>
   new Response(body === null ? null : JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers },
+    headers: [['Content-Type', 'application/json'], ['Cache-Control', 'no-store'], ['X-Content-Type-Options', 'nosniff'], ...cookies.map((c) => ['Set-Cookie', c])],
   });
 
 function validMonth(m) { return /^20\d\d-(0[1-9]|1[0-2])$/.test(m || ''); }
@@ -164,6 +178,10 @@ export default {
     const passcode = (env.PASSCODE || '').trim();
     if (!passcode) return json({ error: 'not_set_up' }, 503); // no password set means nobody gets in
 
+    // Admin is off until ADMIN_PASSCODE is set, and stays off if it is the same as everyone's password.
+    const adminCode = (env.ADMIN_PASSCODE || '').trim();
+    const adminOn = adminCode !== '' && adminCode !== passcode;
+
     const route = `${request.method} ${url.pathname}`;
     const origin = request.headers.get('Origin');
     if (request.method !== 'GET' && origin && origin !== url.origin) return json({ error: 'bad_origin' }, 403);
@@ -172,35 +190,42 @@ export default {
 
     if (route === 'POST /api/login') {
       const body = await readBody(request);
-      const correct = await sameText(String(body?.passcode ?? '').trim(), passcode);
+      if (body?.admin === true && !adminOn) return json({ error: 'no_admin' }, 503);
+      const typed = String(body?.passcode ?? '').trim();
+      const admin = adminOn && (await sameText(typed, adminCode));
+      const correct = admin || (body?.admin !== true && (await sameText(typed, passcode)));
       if (!(await calendar.allowLogin(request.headers.get('CF-Connecting-IP') || 'unknown', correct))) return json({ error: 'too_many' }, 429);
       if (!correct) return json({ error: 'wrong' }, 401);
-      const expires = String(Date.now() + COOKIE_DAYS * 864e5);
-      return json({ ok: true }, 200, {
-        'Set-Cookie': `${COOKIE}=${expires}.${await sign(expires, passcode)}; Path=/; Max-Age=${COOKIE_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax`,
-      });
+      const cookies = [await makeCookie(COOKIE, COOKIE_DAYS, everyoneSecret(passcode))];
+      if (admin) cookies.push(await makeCookie(ADMIN_COOKIE, ADMIN_DAYS, adminSecret(adminCode)));
+      return json({ ok: true, admin }, 200, cookies);
     }
 
-    if (!(await signedIn(request, passcode))) return json({ error: 'sign_in' }, 401);
+    if (!(await hasCookie(request, COOKIE, everyoneSecret(passcode)))) return json({ error: 'sign_in' }, 401);
+    const admin = adminOn && (await hasCookie(request, ADMIN_COOKIE, adminSecret(adminCode)));
+
+    if (route === 'POST /api/admin-off') return json({ ok: true }, 200, [`${ADMIN_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`]);
 
     if (route === 'GET /api/month') {
       const m = url.searchParams.get('m');
       if (!validMonth(m)) return json({ error: 'bad_month' }, 400);
       const known = url.searchParams.get('rev');
       const data = await calendar.month(m, known === null ? null : Number(known));
-      return data ? json(data) : json(null, 204);
+      return data ? json({ ...data, admin }) : json(null, 204);
     }
 
     if (route === 'POST /api/claim') {
       const b = await readBody(request);
       const name = cleanName(b?.name);
       if (!b || !validDay(b.day) || !SHIFTS.includes(b.shift) || !name || name.length > 30) return json({ error: 'bad_request' }, 400);
+      const byAdmin = b.admin === true;
+      if (byAdmin && !admin) return json({ error: 'not_admin' }, 403);
       let out;
-      if (b.action === 'add') out = await calendar.add(b.day, b.shift, name, b.sawOpen === true);
-      else if (b.action === 'remove') out = await calendar.remove(b.day, b.shift, name);
+      if (b.action === 'add') out = await calendar.add(b.day, b.shift, name, b.sawOpen === true, byAdmin);
+      else if (b.action === 'remove') out = await calendar.remove(b.day, b.shift, name, byAdmin);
       else if (b.action === 'restore') out = await calendar.restore(b.day, b.shift, name);
       else return json({ error: 'bad_request' }, 400);
-      return json({ ...out, data: await calendar.month(b.day.slice(0, 7), null) });
+      return json({ ...out, data: { ...(await calendar.month(b.day.slice(0, 7), null)), admin } });
     }
 
     if (route === 'GET /api/log') return json(await calendar.log());

@@ -15,7 +15,7 @@ const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 // People request ahead, so the page opens on next month.
 const start = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1);
-const state = { year: start.getFullYear(), month: start.getMonth(), tab: 'calendar', claims: null, people: [], rev: null };
+const state = { year: start.getFullYear(), month: start.getMonth(), tab: 'calendar', claims: null, people: [], rev: null, admin: false };
 const busy = new Set();
 
 const ym = () => `${state.year}-${pad(state.month + 1)}`;
@@ -39,7 +39,7 @@ async function api(path, body) {
 function take(data) {
   // Ignore answers for a month no longer on screen, or older than what is already shown.
   if (!data || data.month !== ym() || (state.rev !== null && data.rev < state.rev)) return;
-  Object.assign(state, { claims: data.claims, people: data.people, rev: data.rev });
+  Object.assign(state, { claims: data.claims, people: data.people, rev: data.rev, admin: data.admin });
   render();
 }
 async function load() {
@@ -71,6 +71,7 @@ async function refresh() { await load(); schedule(); }
 
 /* ---------- Password screen ---------- */
 function showGate(msg = '') {
+  $('admindlg').close(); $('editdlg').close();
   $('app').hidden = true; $('toast').hidden = true; $('gate').hidden = false; $('gatemsg').textContent = msg;
   $('pass').focus();
 }
@@ -79,7 +80,7 @@ $('gate').addEventListener('submit', async (e) => {
   const btn = $('gate').querySelector('button'); btn.disabled = true; $('gatemsg').textContent = '';
   try {
     const res = await api('/api/login', { passcode: $('pass').value });
-    if (res.ok) { $('pass').value = ''; $('gate').hidden = true; await refresh(); }
+    if (res.ok) { $('pass').value = ''; $('gate').hidden = true; state.rev = null; await refresh(); }
     else $('gatemsg').textContent = res.status === 401 ? 'That password isn’t right.' : res.status === 429 ? 'Too many wrong tries. Wait 15 minutes and try again.'
       : res.status === 503 ? 'This page is not set up yet: its password has not been set in Cloudflare.' : 'Something went wrong. Try again.';
   } catch { $('gatemsg').textContent = 'Can’t reach the calendar. Check your connection and try again.'; }
@@ -93,25 +94,31 @@ function toast(msg, undo) {
   if (undo) { const b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = () => { t.hidden = true; undo(); }; t.appendChild(b); }
   t.hidden = false; clearTimeout(timer); timer = setTimeout(() => { t.hidden = true; }, 6000);
 }
-async function send(key, name, action, sawOpen = false) {
+async function send(key, name, action, { sawOpen = false, admin = false } = {}) {
   if (busy.has(key)) return null;
   busy.add(key); render();
   const [day, shift] = key.split('|');
   try {
-    const res = await api('/api/claim', { day, shift, name, action, sawOpen });
+    const res = await api('/api/claim', { day, shift, name, action, sawOpen, admin });
+    if (res.status === 403 && admin) { busy.delete(key); leaveAdmin('Admin mode has ended. Nothing was changed. Turn it on again to keep editing.'); return null; }
     if (!res.ok) throw new Error(res.status);
     const out = await res.json();
     busy.delete(key); render(); take(out.data);
     return out;
   } catch (e) {
     busy.delete(key); render();
-    if (!(e instanceof SignedOut)) { toast(`Couldn’t confirm ${label(key)} was saved. Check the calendar before you tap it again.`); load(); }
+    if (!(e instanceof SignedOut)) {
+      const msg = `Couldn’t confirm ${label(key)} was saved. Check the calendar before you ${admin ? 'change' : 'tap'} it again.`;
+      if ($('editdlg').open) editNote(msg); else toast(msg);
+      load();
+    }
     return null;
   }
 }
 async function tap(key) {
+  if (state.admin) { openEdit(key); return; }
   const me = myName();
-  if (!me) { toast('Type your name at the top first.'); $('nm').focus(); return; }
+  if (!me) { toast('Type your last name at the top first.'); $('nm').focus(); return; }
   const names = state.claims[key] || [];
   if (names.some((n) => same(n, me))) {
     if (await send(key, me, 'remove')) {
@@ -119,10 +126,64 @@ async function tap(key) {
     }
     return;
   }
-  const out = await send(key, me, 'add', names.length === 0);
+  const out = await send(key, me, 'add', { sawOpen: names.length === 0 });
   if (!out) return;
   if (out.result === 'taken') { toast(`${out.names.join(' and ')} just took ${label(key)}. Tap it again to add your name too.`); return; }
   toast(out.names.length ? `Added you to ${label(key)} with ${out.names.join(' and ')}.` : `${label(key)} is yours.`, () => send(key, me, 'remove'));
+}
+
+/* ---------- Admin: change anyone's shifts ---------- */
+let editing = null;
+function openEdit(key) {
+  editing = key; $('edittitle').textContent = label(key); $('editname').value = ''; editNote('');
+  renderEdit(); $('editdlg').showModal();
+}
+function renderEdit() {
+  if (!editing || !state.claims) return;
+  const names = state.claims[editing] || [], wait = busy.has(editing) ? ' disabled' : '';
+  $('editnames').innerHTML = names.map((n, i) => `<li><span>${esc(n)}</span><button class="btn quiet" data-act="takeoff" data-i="${i}" aria-label="Remove ${esc(n)}"${wait}>Remove</button></li>`).join('') || '<li><span class="none">Open. Nobody is on this shift.</span></li>';
+}
+function editNote(msg, undo) {
+  $('editmsg').textContent = msg;
+  if (undo) { const b = document.createElement('button'); b.type = 'button'; b.className = 'link'; b.textContent = 'Undo'; b.onclick = undo; $('editmsg').append(' ', b); }
+}
+async function takeOff(key, name) {
+  editNote('');
+  if (!(await send(key, name, 'remove', { admin: true }))) return;
+  editNote(`Removed ${name}.`, async () => {
+    editNote('');
+    const out = await send(key, name, 'restore', { admin: true });
+    if (out) editNote(out.result === 'too_late' ? 'Too late to undo. Add the name again.' : `Put ${name} back.`);
+  });
+}
+$('editform').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('editname').value.trim().replace(/\s+/g, ' ');
+  if (!name) { $('editname').focus(); return; }
+  if ((state.claims[editing] || []).some((n) => same(n, name))) { editNote(`${name} is already on this shift.`); return; }
+  editNote('');
+  if (await send(editing, name, 'add', { admin: true })) { $('editname').value = ''; editNote(`Added ${name}.`); }
+});
+$('editdlg').addEventListener('close', () => {
+  const key = editing; editing = null;
+  if (key) $('calendar').querySelector(`[data-key="${key}"]`)?.focus({ preventScroll: true });
+});
+$('adminform').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('adminform').querySelector('.btn:not(.quiet)'); btn.disabled = true; $('adminmsg').textContent = '';
+  try {
+    const res = await api('/api/login', { passcode: $('adminpass').value, admin: true });
+    if (res.ok) { $('admindlg').close(); state.admin = true; state.tab = 'calendar'; state.rev = null; render(); scrollTo(0, 0); refresh(); }
+    else $('adminmsg').textContent = res.status === 401 ? 'That isn’t the admin password.' : res.status === 429 ? 'Too many wrong tries. Wait 15 minutes and try again.'
+      : res.status === 503 ? 'Admin is not set up yet: its password has not been set in Cloudflare.' : 'Something went wrong. Try again.';
+  } catch { $('adminmsg').textContent = 'Can’t reach the calendar. Check your connection and try again.'; }
+  btn.disabled = false;
+});
+$('admindlg').addEventListener('close', () => { $('adminpass').value = ''; });
+function leaveAdmin(msg) { state.admin = false; $('editdlg').close(); render(); toast(msg); }
+async function adminOff() {
+  try { if ((await api('/api/admin-off', {})).ok) { leaveAdmin('Admin mode is off.'); return; } } catch (e) { if (e instanceof SignedOut) return; }
+  toast('Couldn’t turn admin mode off. Try again.');
 }
 
 /* ---------- Counting ---------- */
@@ -150,6 +211,11 @@ function renderTally() {
   $('tally').innerHTML = COLS.map(([name, get]) => `<div><dt>${name}</dt><dd>${get(t)}</dd></div>`).join('');
 }
 
+// On a phone a shift box fits about eight letters, so longer names get smaller text there instead of breaking mid-word.
+function fit(name) {
+  const longest = Math.max(...name.split(/[\s-]/).map((w) => w.length));
+  return longest > 9 ? ' longer' : longest > 8 ? ' long' : '';
+}
 function renderCalendar() {
   const me = myName();
   let h = `<table><thead><tr><th scope="col"></th>${SHIFTS.map((s) => `<th scope="col">${s.id === 'D' ? 'Day (D1)' : s.name}<small>${s.time}</small></th>`).join('')}</tr></thead><tbody>`;
@@ -159,7 +225,7 @@ function renderCalendar() {
     for (const s of SHIFTS) {
       const k = `${ym()}-${pad(d)}|${s.id}`, who = state.claims[k];
       const cls = !who ? '' : me && who.some((n) => same(n, me)) ? ' taken mine' : ' taken';
-      const inner = !who ? '<span>Open</span>' : who.map((n, i) => `<span class="${me && same(n, me) ? 'me' : ''}${i ? ' also' : ''}">${i ? '+ ' : ''}${esc(n)}</span>`).join('');
+      const inner = !who ? '<span>Open</span>' : who.map((n, i) => `<span class="${me && same(n, me) ? 'me' : ''}${i ? ' also' : ''}${fit(n)}">${i ? '+ ' : ''}${esc(n)}</span>`).join('');
       h += `<td><button class="slot${cls}" data-act="slot" data-key="${k}"${busy.has(k) ? ' aria-busy="true"' : ''} aria-label="${esc(label(k))}, ${who ? esc(who.join(' and ')) : 'open'}">${inner}</button></td>`;
     }
     h += '</tr>';
@@ -202,13 +268,19 @@ function render() {
   $('monthname').textContent = `${MONTHS[state.month]} ${state.year}`;
   for (const b of document.querySelectorAll('[data-act="tab"]')) b.setAttribute('aria-pressed', b.dataset.id === state.tab);
   for (const id of ['calendar', 'totals', 'list']) $(id).hidden = state.tab !== id || !state.claims;
+  $('how').hidden = state.admin; $('adminbar').hidden = !state.admin; $('adminlink').hidden = state.admin;
   if (!state.claims) { $('tally').hidden = true; return; }
   $('names').innerHTML = state.people.map((p) => `<option value="${esc(p)}">`).join('');
-  renderTally(); renderCalendar(); renderTotals();
+  renderTally(); renderCalendar(); renderTotals(); renderEdit();
   const text = listText(); if ($('out').value !== text) $('out').value = text;
   if ($('log').open) loadLog();
 }
 
+function logLine(r) {
+  const who = esc(r.name), shift = esc(label(`${r.day}|${r.shift}`));
+  if (r.admin) return r.did === 'took' ? `Admin put ${who} on ${shift}` : `Admin took ${who} off ${shift}`;
+  return `${who} ${r.did} ${shift}`;
+}
 let logRev = null;
 async function loadLog() {
   if (logRev === state.rev) return;
@@ -216,7 +288,7 @@ async function loadLog() {
   try {
     const res = await api('/api/log'); if (!res.ok) throw new Error(res.status);
     const rows = await res.json();
-    $('logrows').innerHTML = rows.map((r) => `<li><time>${new Date(r.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time> ${esc(r.name)} ${r.did} ${esc(label(`${r.day}|${r.shift}`))}</li>`).join('') || '<li>No changes yet.</li>';
+    $('logrows').innerHTML = rows.map((r) => `<li><time>${new Date(r.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time> ${logLine(r)}</li>`).join('') || '<li>No changes yet.</li>';
   } catch { logRev = null; }
 }
 $('log').addEventListener('toggle', () => { if ($('log').open) loadLog(); });
@@ -233,6 +305,10 @@ document.addEventListener('click', (e) => {
     case 'next': move(1); return;
     case 'tab': state.tab = b.dataset.id; render(); return;
     case 'slot': tap(b.dataset.key); return;
+    case 'adminon': $('adminmsg').textContent = ''; $('admindlg').showModal(); return;
+    case 'adminoff': adminOff(); return;
+    case 'takeoff': takeOff(editing, state.claims[editing][+b.dataset.i]); return;
+    case 'close': b.closest('dialog').close(); return;
     case 'copy': {
       const t = $('out'); t.select();
       navigator.clipboard.writeText(t.value).then(() => toast('Copied. Paste it into an email.'), () => toast('Select the list and copy it by hand.'));

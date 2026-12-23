@@ -6,8 +6,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, PASS = 'made-up-pass';
-let server, dir, cookie;
+const PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, PASS = 'made-up-pass', ADMIN = 'made-up-admin';
+let server, dir, cookie, adminCookie;
 
 const call = (path, { body, headers = {}, auth = true } = {}) => fetch(BASE + path, {
   method: body ? 'POST' : 'GET',
@@ -15,11 +15,13 @@ const call = (path, { body, headers = {}, auth = true } = {}) => fetch(BASE + pa
   body: body && JSON.stringify(body),
 });
 const claim = async (action, day, shift, name, sawOpen) => (await call('/api/claim', { body: { action, day, shift, name, sawOpen } })).json();
+const cookiesFrom = (res) => res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+const asAdmin = (body, jar = adminCookie) => call('/api/claim', { auth: false, headers: { Cookie: jar }, body: { admin: true, ...body } });
 const month = async (m) => (await call(`/api/month?m=${m}`)).json();
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'gfed-'));
-  server = spawn('npx', ['wrangler', 'dev', '--port', PORT, '--persist-to', dir, '--var', `PASSCODE:${PASS}`, '--show-interactive-dev-session=false'], { detached: true, stdio: 'ignore', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
+  server = spawn('npx', ['wrangler', 'dev', '--port', PORT, '--persist-to', dir, '--var', `PASSCODE:${PASS}`, '--var', `ADMIN_PASSCODE:${ADMIN}`, '--show-interactive-dev-session=false'], { detached: true, stdio: 'ignore', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
   for (let i = 0; i < 120; i++) { try { await fetch(BASE); break; } catch { await new Promise((r) => setTimeout(r, 500)); } }
   const res = await call('/api/login', { body: { passcode: PASS } });
   assert.equal(res.status, 200);
@@ -113,10 +115,46 @@ test('nonsense is refused', async () => {
   assert.equal((await call('/api/month?m=2027-13')).status, 400);
 });
 
+test('admin needs its own password, and the everyday one does not open it', async () => {
+  const everyday = await call('/api/login', { auth: false, body: { passcode: PASS } });
+  assert.equal((await everyday.json()).admin, false);
+  assert.doesNotMatch(cookiesFrom(everyday), /gfed_admin/);
+  assert.equal((await call('/api/login', { body: { passcode: PASS, admin: true } })).status, 401);
+  assert.equal((await month('2027-02')).admin, false);
+
+  const res = await call('/api/login', { auth: false, body: { passcode: ADMIN } });
+  assert.equal((await res.json()).admin, true);
+  for (const c of res.headers.getSetCookie()) assert.match(c, /HttpOnly; Secure; SameSite=Lax/);
+  adminCookie = cookiesFrom(res);
+  assert.equal((await (await call('/api/month?m=2027-02', { auth: false, headers: { Cookie: adminCookie } })).json()).admin, true);
+});
+
+test('admin can put anyone on a shift and take anyone off, and the log says it was the admin', async () => {
+  const at = { day: '2027-05-01', shift: 'E' };
+  await claim('add', at.day, at.shift, 'Dr. P', true);
+  assert.equal((await asAdmin({ ...at, action: 'add', name: 'Dr. Q' })).status, 200);
+  const out = await (await asAdmin({ ...at, action: 'remove', name: 'Dr. P' })).json();
+  assert.deepEqual([out.data.claims['2027-05-01|E'], out.data.admin], [['Dr. Q'], true]);
+  const log = (await (await call('/api/log')).json()).filter((r) => r.day === at.day);
+  assert.deepEqual(log.map((r) => [r.name, r.did, r.admin]).sort(), [['Dr. P', 'gave back', true], ['Dr. P', 'took', false], ['Dr. Q', 'took', true]]);
+  assert.equal((await (await asAdmin({ ...at, action: 'restore', name: 'Dr. P' })).json()).result, 'restored');
+  assert.deepEqual((await month('2027-05')).claims['2027-05-01|E'], ['Dr. P', 'Dr. Q']);
+});
+
+test('admin changes are refused without the admin cookie, a forged one, or after turning admin off', async () => {
+  const change = { action: 'add', day: '2027-05-02', shift: 'D', name: 'Dr. A' };
+  const everyday = cookie.split('=')[1];
+  for (const jar of [cookie, `${cookie}; gfed_admin=${everyday}`, `${cookie}; gfed_admin=${Date.now() + 1e9}.${'0'.repeat(64)}`]) assert.equal((await asAdmin(change, jar)).status, 403, jar);
+  assert.equal((await month('2027-05')).claims['2027-05-02|D'], undefined);
+  const off = await call('/api/admin-off', { headers: { Cookie: adminCookie }, body: {} });
+  assert.match(off.headers.getSetCookie().join(), /gfed_admin=; .*Max-Age=0/);
+});
+
 // Last, because it locks this address out.
 test('guessing the password gets cut off, even with the right one afterwards', async () => {
   let status; for (let i = 0; i < 25; i++) status = (await call('/api/login', { auth: false, body: { passcode: `guess${i}` } })).status;
   assert.equal(status, 429);
   assert.equal((await call('/api/login', { auth: false, body: { passcode: PASS } })).status, 429);
+  assert.equal((await call('/api/login', { body: { passcode: ADMIN, admin: true } })).status, 429);
   assert.equal((await call('/api/month?m=2027-02')).status, 200, 'people already signed in are not affected');
 });
