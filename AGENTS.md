@@ -32,7 +32,7 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 
 ## How it works
 
-- `public/`: the page. Plain HTML, CSS and JavaScript with no build step.
+- `public/`: the page. Plain HTML, CSS and JavaScript with no build step. The files are bundled into the Worker as text and it serves them itself (`PAGE` in `src/worker.js`), so a new file has to be added there.
 - `src/worker.js`: the server. One Durable Object holds the whole calendar in SQLite and handles one request at a time, so who was first is never ambiguous.
 - A tap on a shift the screen showed as open is refused if someone took it in the meantime, and the person is told who. A second tap adds their name.
 - A removed name is marked removed, not deleted. That feeds "Recent changes" and lets Undo restore the original place in line.

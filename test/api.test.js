@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -27,6 +27,18 @@ before(async () => {
   cookie = res.headers.get('set-cookie').split(';')[0];
 });
 after(() => { try { process.kill(-server.pid); } catch { /* already gone */ } rmSync(dir, { recursive: true, force: true }); });
+
+test('the page and its files are served, with the security headers', async () => {
+  for (const [path, type, file] of [['/', 'text/html', 'index.html'], ['/style.css', 'text/css', 'style.css'], ['/app.js', 'text/javascript', 'app.js'], ['/favicon.svg', 'image/svg+xml', 'favicon.svg']]) {
+    const res = await call(path, { auth: false });
+    assert.equal(res.status, 200, path);
+    assert.ok(res.headers.get('content-type').startsWith(type), path);
+    assert.match(res.headers.get('content-security-policy'), /default-src 'none'/);
+    assert.match(res.headers.get('x-robots-tag'), /noindex/);
+    assert.equal(await res.text(), readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8'), path);
+  }
+  for (const path of ['/nope', '/_headers', '/constructor', '/src/worker.js']) assert.equal((await call(path, { auth: false })).status, 404, path);
+});
 
 test('nothing is readable or writable without the password', async () => {
   assert.equal((await call('/api/month?m=2027-01', { auth: false })).status, 401);

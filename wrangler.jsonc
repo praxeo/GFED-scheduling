@@ -4,10 +4,8 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-12-17",
   "workers_dev": true,
-  "assets": {
-    "directory": "./public",
-    "run_worker_first": ["/api/*"]
-  },
+  // The page's files are bundled into the Worker as text and served by it (see PAGE in src/worker.js).
+  "rules": [{ "type": "Text", "globs": ["**/public/*"], "fallthrough": true }],
   // One small database holds the whole calendar.
   "durable_objects": {
     "bindings": [{ "name": "CALENDAR", "class_name": "Calendar" }]

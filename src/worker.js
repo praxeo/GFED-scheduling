@@ -1,4 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
+import indexHtml from '../public/index.html';
+import styleCss from '../public/style.css';
+import appJs from '../public/app.js';
+import faviconSvg from '../public/favicon.svg';
 
 const SHIFTS = ['D', 'D2', 'E', 'N'];
 const COOKIE = 'gfed';
@@ -112,6 +116,27 @@ async function signedIn(request, passcode) {
   return sameText(mac, await sign(expires, passcode));
 }
 
+/* ---------- The page itself. Holds no schedule data, so it needs no password. ---------- */
+const PAGE = {
+  '/': ['text/html; charset=utf-8', indexHtml],
+  '/style.css': ['text/css; charset=utf-8', styleCss],
+  '/app.js': ['text/javascript; charset=utf-8', appJs],
+  '/favicon.svg': ['image/svg+xml', faviconSvg],
+};
+const PAGE_HEADERS = {
+  'Cache-Control': 'no-cache',
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Robots-Tag': 'noindex, nofollow',
+};
+function servePage(request, path) {
+  const file = Object.hasOwn(PAGE, path) && PAGE[path];
+  if (!file) return new Response('Not found', { status: 404, headers: PAGE_HEADERS });
+  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: { ...PAGE_HEADERS, Allow: 'GET, HEAD' } });
+  return new Response(request.method === 'HEAD' ? null : file[1], { headers: { ...PAGE_HEADERS, 'Content-Type': file[0] } });
+}
+
 /* ---------- Requests ---------- */
 const json = (body, status = 200, headers = {}) =>
   new Response(body === null ? null : JSON.stringify(body), {
@@ -134,7 +159,7 @@ async function readBody(request) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (!url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
+    if (!url.pathname.startsWith('/api/')) return servePage(request, url.pathname);
 
     const passcode = (env.PASSCODE || '').trim();
     if (!passcode) return json({ error: 'not_set_up' }, 503); // no password set means nobody gets in
