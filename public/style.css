@@ -118,6 +118,8 @@ textarea { width: 100%; min-height: 440px; resize: vertical; background: var(--s
 .link { border: 0; background: none; padding: 0; color: var(--ink2); text-decoration: underline; cursor: pointer; }
 .foot { margin: 22px 0 0; font-size: .85rem; }
 .adminbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 0; padding: 8px 8px 8px 12px; border: 2px solid var(--me); border-radius: 10px; background: color-mix(in srgb, var(--me) 12%, var(--surface)); font-size: .92rem; }
+.adminbar .acts { display: flex; gap: 8px; flex: none; }
+@media (max-width: 520px) { .adminbar { flex-direction: column; align-items: stretch; padding: 10px; } .adminbar .btn { flex: 1; } }
 dialog { width: min(360px, calc(100vw - 24px)); padding: 16px; border: 1px solid var(--base); border-radius: 12px; background: var(--surface); color: var(--ink); }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
 dialog h2 { font-size: 1.15rem; margin: 0 0 12px; }
@@ -130,4 +132,16 @@ dialog .msg .link { color: inherit; font-weight: 700; }
 #editnames li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--hair); }
 #editnames span { min-width: 0; overflow-wrap: anywhere; }
 #editnames .none { color: var(--ink2); padding: 8px 0; }
+#maildlg { width: min(560px, calc(100vw - 24px)); }
+#maildlg textarea { min-height: 220px; max-height: 50vh; }
+#maildlg .note { margin: -6px 0 10px; }
+#mailpeople { list-style: none; margin: 0; padding: 0; }
+#mailpeople li { padding: 9px 0; border-top: 1px solid var(--hair); }
+#mailpeople p { margin: 2px 0 0; overflow-wrap: anywhere; }
+#mailpeople .days { display: grid; grid-template-columns: 4.6em 1fr; font-variant-numeric: tabular-nums; }
+#mailpeople .says { color: var(--ink2); font-size: .88rem; }
+#mailflags p { margin: 0 0 8px; padding: 9px 12px; border: 1px solid var(--base); border-radius: 8px; font-size: .92rem; }
+#mailaddmsg { min-height: 0; margin: 0 0 10px; }
+#mailaddmsg:empty { display: none; }
+.foot-bar { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 12px 16px 16px; background: var(--surface); border-top: 1px solid var(--hair); }
 [hidden] { display: none !important; }

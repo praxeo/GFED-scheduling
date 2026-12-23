@@ -28,9 +28,9 @@ function label(key) {
 
 /* ---------- Talking to the server ---------- */
 class SignedOut extends Error {}
-async function api(path, body) {
+async function api(path, body, seconds = 10) {
   const res = await fetch(path, {
-    method: body ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(10000),
+    method: body ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(seconds * 1000),
     ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   if (res.status === 401 && path !== '/api/login') { showGate(); throw new SignedOut(); }
@@ -71,7 +71,7 @@ async function refresh() { await load(); schedule(); }
 
 /* ---------- Password screen ---------- */
 function showGate(msg = '') {
-  $('admindlg').close(); $('editdlg').close();
+  $('admindlg').close(); $('editdlg').close(); $('maildlg').close();
   $('app').hidden = true; $('toast').hidden = true; $('gate').hidden = false; $('gatemsg').textContent = msg;
   $('pass').focus();
 }
@@ -89,10 +89,10 @@ $('gate').addEventListener('submit', async (e) => {
 
 /* ---------- Taking and giving back shifts ---------- */
 let timer = null;
-function toast(msg, undo) {
+function toast(msg, undo, seconds = 6) {
   const t = $('toast'); t.innerHTML = `<span>${esc(msg)}</span>`;
   if (undo) { const b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = () => { t.hidden = true; undo(); }; t.appendChild(b); }
-  t.hidden = false; clearTimeout(timer); timer = setTimeout(() => { t.hidden = true; }, 6000);
+  t.hidden = false; clearTimeout(timer); timer = setTimeout(() => { t.hidden = true; }, seconds * 1000);
 }
 async function send(key, name, action, { sawOpen = false, admin = false } = {}) {
   if (busy.has(key)) return null;
@@ -100,7 +100,7 @@ async function send(key, name, action, { sawOpen = false, admin = false } = {}) 
   const [day, shift] = key.split('|');
   try {
     const res = await api('/api/claim', { day, shift, name, action, sawOpen, admin });
-    if (res.status === 403 && admin) { busy.delete(key); leaveAdmin('Admin mode has ended. Nothing was changed. Turn it on again to keep editing.'); return null; }
+    if (res.status === 403 && admin) { busy.delete(key); leaveAdmin(ENDED); return null; }
     if (!res.ok) throw new Error(res.status);
     const out = await res.json();
     busy.delete(key); render(); take(out.data);
@@ -180,11 +180,89 @@ $('adminform').addEventListener('submit', async (e) => {
   btn.disabled = false;
 });
 $('admindlg').addEventListener('close', () => { $('adminpass').value = ''; });
-function leaveAdmin(msg) { state.admin = false; $('editdlg').close(); render(); toast(msg); }
+function leaveAdmin(msg) { state.admin = false; $('editdlg').close(); $('maildlg').close(); render(); toast(msg); }
 async function adminOff() {
   try { if ((await api('/api/admin-off', {})).ok) { leaveAdmin('Admin mode is off.'); return; } } catch (e) { if (e instanceof SignedOut) return; }
   toast('Couldn’t turn admin mode off. Try again.');
 }
+
+/* ---------- Admin: fill the calendar from pasted emails. The AI reads, the admin checks, then one tap adds it all. ---------- */
+const ENDED = 'Admin mode has ended. Nothing was changed. Turn it on again to keep editing.';
+const count = (n) => `${n} shift${n === 1 ? '' : 's'}`;
+let mail = null, reading = 0;
+function mailStep(checking) { $('mailform').hidden = checking; $('mailcheck').hidden = !checking; }
+function openMail() { mail = null; mailStep(false); $('mailmsg').textContent = ''; $('maildlg').showModal(); }
+$('mailform').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!$('mailtext').value.trim()) return;
+  const mine = ++reading, late = () => mine !== reading; // closing the box cancels the reading
+  $('mailread').disabled = true; $('mailmsg').textContent = 'Reading the emails. This can take up to a minute…';
+  let msg;
+  try {
+    const res = await api('/api/read-emails', { text: $('mailtext').value }, 120);
+    const out = await res.json().catch(() => ({}));
+    if (late()) return;
+    if (res.status === 403) { leaveAdmin(ENDED); return; }
+    if (res.ok && out.people.some((p) => SHIFTS.some((s) => p[s.id].length))) { mail = out; msg = ''; renderMail(); }
+    else msg = res.ok ? 'No shift requests found in that text.'
+      : out.error === 'too_long' ? 'That is too long to read at once. Paste part of the thread.'
+      : out.error === 'no_credits' ? 'The AI is out of credits. Add some in Cloudflare, on the AI Gateway page, then try again.'
+      : 'Couldn’t read those emails. Try again.';
+  } catch (err) {
+    if (err instanceof SignedOut || late()) return;
+    msg = 'Couldn’t read those emails. Check your connection and try again.';
+  }
+  $('mailread').disabled = false; $('mailmsg').textContent = msg;
+});
+function renderMail() {
+  const [y, m] = mail.month.split('-').map(Number), on = new Map(Object.entries(mail.claims).map(([k, names]) => [k, [...names]]));
+  let total = 0, fresh = 0;
+  const rows = mail.people.map((p) => {
+    let n = 0;
+    const lines = SHIFTS.filter((s) => p[s.id].length).map((s) => {
+      for (const d of p[s.id]) {
+        const k = `${mail.month}-${pad(d)}|${s.id}`, names = on.get(k) || []; n++;
+        if (!names.some((x) => same(x, p.name))) { fresh++; on.set(k, [...names, p.name]); }
+      }
+      return `<p class="days"><span>${s.name}</span><span>${p[s.id].join(', ')}</span></p>`;
+    });
+    total += n;
+    return `<li><b>${esc(p.name)}</b> ${n ? count(n) : 'no shifts'}${lines.join('')}${p.note ? `<p class="says">${esc(p.note)}</p>` : ''}</li>`;
+  });
+  const asked = (k) => mail.people.some((p) => p[k.split('|')[1]].includes(+k.slice(8, 10)));
+  const two = [...on].filter(([k, names]) => names.length > 1 && asked(k)).sort();
+  const flags = [];
+  if (mail.missed.length) flags.push(`<p><b>Check these emails yourself:</b> ${esc(mail.missed.join(', '))} wrote one, but nothing from it is in this list.</p>`);
+  if (two.length) flags.push(`<p><b>More than one name:</b> ${two.map(([k, names]) => `${esc(label(k))} (${esc(names.join(', '))})`).join('; ')}</p>`);
+  if (fresh < total) flags.push(`<p>${fresh ? `${total - fresh} of these ${total - fresh === 1 ? 'is' : 'are'} already on the calendar and will be skipped.` : 'All of these are already on the calendar.'}</p>`);
+  $('mailsum').textContent = `${MONTHS[m - 1]} ${y}: ${count(total)}`;
+  $('mailpeople').innerHTML = rows.join(''); $('mailflags').innerHTML = flags.join('');
+  $('mailaddmsg').textContent = ''; $('mailadd').textContent = `Add ${count(fresh)}`; $('mailadd').disabled = !fresh;
+  mailStep(true); $('maildlg').scrollTop = 0; $('mailsum').focus();
+}
+async function addMail() {
+  const { month, people: list } = mail; $('mailadd').disabled = true; $('mailaddmsg').textContent = '';
+  try {
+    const res = await api('/api/add-many', { month, people: list }, 30);
+    if (res.status === 403) { leaveAdmin(ENDED); return; }
+    if (!res.ok) throw new Error(res.status);
+    const { ids } = await res.json(), [y, m] = month.split('-').map(Number);
+    $('mailtext').value = ''; $('maildlg').close(); state.tab = 'calendar'; showMonth(y, m - 1);
+    toast(`Added ${count(ids.length)} to ${MONTHS[m - 1]}.`, () => undoMail(ids), 30);
+  } catch (e) {
+    if (e instanceof SignedOut) return;
+    $('mailadd').disabled = false; $('mailaddmsg').textContent = 'Couldn’t confirm that was saved. Try again. Nothing gets added twice.';
+  }
+}
+async function undoMail(ids) {
+  try {
+    const res = await api('/api/undo-many', { ids }, 30);
+    if (res.status === 403) { leaveAdmin(ENDED); return; }
+    if (!res.ok) throw new Error(res.status);
+    toast(`Took ${count(ids.length)} back off.`); load();
+  } catch (e) { if (!(e instanceof SignedOut)) toast('Couldn’t confirm that was undone.', () => undoMail(ids), 30); }
+}
+$('maildlg').addEventListener('close', () => { reading++; $('mailread').disabled = false; });
 
 /* ---------- Counting ---------- */
 function people() {
@@ -293,11 +371,8 @@ async function loadLog() {
 }
 $('log').addEventListener('toggle', () => { if ($('log').open) loadLog(); });
 
-function move(by) {
-  const d = new Date(state.year, state.month + by, 1);
-  Object.assign(state, { year: d.getFullYear(), month: d.getMonth(), claims: null, rev: null });
-  render(); refresh();
-}
+function showMonth(year, month) { Object.assign(state, { year, month, claims: null, rev: null }); render(); refresh(); }
+function move(by) { const d = new Date(state.year, state.month + by, 1); showMonth(d.getFullYear(), d.getMonth()); }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   switch (b.dataset.act) {
@@ -307,6 +382,9 @@ document.addEventListener('click', (e) => {
     case 'slot': tap(b.dataset.key); return;
     case 'adminon': $('adminmsg').textContent = ''; $('admindlg').showModal(); return;
     case 'adminoff': adminOff(); return;
+    case 'mail': openMail(); return;
+    case 'mailback': mailStep(false); return;
+    case 'mailadd': addMail(); return;
     case 'takeoff': takeOff(editing, state.claims[editing][+b.dataset.i]); return;
     case 'close': b.closest('dialog').close(); return;
     case 'copy': {

@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { senders } from '../src/read-requests.js';
 
 const PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, PASS = 'made-up-pass', ADMIN = 'made-up-admin';
 let server, dir, cookie, adminCookie;
@@ -21,7 +22,7 @@ const month = async (m) => (await call(`/api/month?m=${m}`)).json();
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'gfed-'));
-  server = spawn('npx', ['wrangler', 'dev', '--port', PORT, '--persist-to', dir, '--var', `PASSCODE:${PASS}`, '--var', `ADMIN_PASSCODE:${ADMIN}`, '--show-interactive-dev-session=false'], { detached: true, stdio: 'ignore', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
+  server = spawn('npx', ['wrangler', 'dev', 'dev/fake-ai.js', '--local', '--port', PORT, '--persist-to', dir, '--var', `PASSCODE:${PASS}`, '--var', `ADMIN_PASSCODE:${ADMIN}`, '--show-interactive-dev-session=false'], { detached: true, stdio: 'ignore', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
   for (let i = 0; i < 120; i++) { try { await fetch(BASE); break; } catch { await new Promise((r) => setTimeout(r, 500)); } }
   const res = await call('/api/login', { body: { passcode: PASS } });
   assert.equal(res.status, 200);
@@ -139,6 +140,74 @@ test('admin can put anyone on a shift and take anyone off, and the log says it w
   assert.deepEqual(log.map((r) => [r.name, r.did, r.admin]).sort(), [['Dr. P', 'gave back', true], ['Dr. P', 'took', false], ['Dr. Q', 'took', true]]);
   assert.equal((await (await asAdmin({ ...at, action: 'restore', name: 'Dr. P' })).json()).result, 'restored');
   assert.deepEqual((await month('2027-05')).claims['2027-05-01|E'], ['Dr. P', 'Dr. Q']);
+});
+
+const adminPost = async (path, body, jar = adminCookie) => { const res = await call(path, { auth: false, headers: { Cookie: jar }, body }); return { status: res.status, ...(await res.json()) }; };
+const readEmails = (reply) => adminPost('/api/read-emails', { text: typeof reply === 'string' ? reply : JSON.stringify(reply) });
+const NONE = { D: [], D2: [], E: [], N: [] };
+
+test('reading emails returns a tidy list and leaves the calendar alone', async () => {
+  const out = await readEmails({ month: 6, people: [
+    { ...NONE, name: '  Archer ', D: [3, 1, 1], N: [31, 0, 2.5], note: 'Off June 9.' },
+    { ...NONE, name: 'ARCHER', D: [4], note: '' }, { ...NONE, name: 'Quinn', note: '' }, { ...NONE, name: 'x'.repeat(31), D: [5], note: '' },
+  ] });
+  assert.match(out.month, /^20\d\d-06$/);
+  const now = new Date().toISOString().slice(0, 7);
+  assert.ok(out.month >= now && Number(out.month.slice(0, 4)) <= Number(now.slice(0, 4)) + 1, 'the next June to come');
+  assert.deepEqual(out.people.map((p) => p.name), ['Archer', 'Quinn'], 'one entry per person, even with no shifts');
+  const { note, ...shifts } = out.people[0];
+  assert.deepEqual(shifts, { ...NONE, name: 'Archer', D: [1, 3, 4] });
+  assert.match(note, /Off June 9\. Left out 31, 0, 2\.5: not a day in June\./);
+  assert.deepEqual((await month(out.month)).claims, {});
+});
+
+test('anyone who wrote an email but is missing from the answer is reported', () => {
+  assert.deepEqual(senders(`From: Archer, Robin R <a@example.com>
+To: Quinn, Alex <q@example.com>; Mercer, Pat <m@example.com>
+Hi. I heard from: nobody
+> On Feb 1, 2027, at 8:00 AM, Van Horn, Lee <v@example.com> wrote:
+On Mon, Mar 1, 2027 at 14:05 Drew O'Neal <d@example.com> wrote:
+From: "Jamie Sutton" <j@example.com>
+From: archer, robin
+From: someone@example.com`), ['archer', 'Van Horn', "O'Neal", 'Sutton']);
+});
+
+test('the emails are kept out of the gateway log', async () => {
+  const [model, options] = JSON.parse((await readEmails('show the call')).people[0].note);
+  assert.match(model, /^anthropic\/claude-/);
+  assert.equal(options.gateway.collectLog, false);
+});
+
+test('reading emails says what went wrong', async () => {
+  for (const [text, status, error] of [['no credits', 502, 'no_credits'], ['broken', 502, 'ai_failed'], ['refused', 502, 'ai_failed'], ['not json', 502, 'ai_failed'], [{ month: 13, people: [] }, 502, 'ai_failed'], [' ', 400, 'bad_request'], ['x'.repeat(200001), 413, 'too_long']]) {
+    const out = await readEmails(text);
+    assert.deepEqual([out.status, out.error], [status, error], String(text).slice(0, 20));
+  }
+  assert.equal((await readEmails('second try')).status, 200, 'one unusable answer is tried again');
+});
+
+test('adding many at once skips what is already there, and undo takes off only what it added', async () => {
+  const m = '2027-09', on = async () => (await month(m)).claims;
+  await claim('add', `${m}-01`, 'D', 'archer', true); await claim('add', `${m}-02`, 'N', 'Dr. Z', true);
+  const people = [{ ...NONE, name: 'Archer', D: [1, 2], N: [2, 31] }, { ...NONE, name: 'Nolan', N: [2] }];
+  const first = await adminPost('/api/add-many', { month: m, people });
+  const full = { [`${m}-01|D`]: ['archer'], [`${m}-02|D`]: ['Archer'], [`${m}-02|N`]: ['Dr. Z', 'Archer', 'Nolan'] };
+  assert.equal(first.ids.length, 3); assert.deepEqual(await on(), full);
+  assert.deepEqual((await adminPost('/api/add-many', { month: m, people })).ids, [], 'adding twice changes nothing');
+  await adminPost('/api/undo-many', { ids: first.ids });
+  assert.deepEqual(await on(), { [`${m}-01|D`]: ['archer'], [`${m}-02|N`]: ['Dr. Z'] });
+  const log = (await (await call('/api/log')).json()).filter((r) => r.day.startsWith(m) && r.name === 'Nolan');
+  assert.deepEqual(log.map((r) => [r.did, r.admin]), [['gave back', true], ['took', true]]);
+});
+
+test('only the admin can read emails or add many', async () => {
+  for (const [path, body] of [['/api/read-emails', { text: '{"month":6,"people":[]}' }], ['/api/add-many', { month: '2027-09', people: [{ ...NONE, name: 'Nolan', D: [9] }] }], ['/api/undo-many', { ids: [1] }]]) {
+    assert.equal((await adminPost(path, body, cookie)).status, 403, path);
+    assert.equal((await call(path, { auth: false, body })).status, 401, path);
+  }
+  assert.equal((await month('2027-09')).claims['2027-09-09|D'], undefined);
+  for (const body of [{ month: '2027-13', people: [] }, { month: '2027-9', people: [] }, {}]) assert.equal((await adminPost('/api/add-many', body)).status, 400);
+  assert.equal((await adminPost('/api/undo-many', { ids: ['1; DROP TABLE claims'] })).status, 400);
 });
 
 test('admin changes are refused without the admin cookie, a forged one, or after turning admin off', async () => {

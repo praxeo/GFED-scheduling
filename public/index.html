@@ -25,7 +25,7 @@
     <datalist id="names"></datalist>
   </div>
   <p class="how" id="how">Tap Open to take a shift. Tap your own name to give it back.</p>
-  <p class="adminbar" id="adminbar" hidden><span><b>Admin mode.</b> Tap any shift to change who is on it.</span><button class="btn" data-act="adminoff">Turn off</button></p>
+  <p class="adminbar" id="adminbar" hidden><span><b>Admin mode.</b> Tap any shift to change who is on it.</span><span class="acts"><button class="btn" data-act="mail">Add from emails</button><button class="btn quiet" data-act="adminoff">Turn off</button></span></p>
   <dl class="tally" id="tally" aria-label="Your totals this month" hidden></dl>
   <p class="status" id="status" role="status" hidden></p>
 
@@ -73,6 +73,25 @@
   </form>
   <p class="msg" id="editmsg" role="status"></p>
   <div class="row"><button type="button" class="btn quiet" data-act="close">Done</button></div>
+</dialog>
+<dialog id="maildlg" aria-labelledby="mailtitle">
+  <form id="mailform">
+    <h2 id="mailtitle">Add from emails</h2>
+    <label for="mailtext">Paste the whole email thread</label>
+    <textarea id="mailtext" spellcheck="false" required></textarea>
+    <p class="msg" id="mailmsg" role="status"></p>
+    <div class="row"><button type="button" class="btn quiet" data-act="close">Cancel</button><button class="btn" id="mailread">Read it</button></div>
+  </form>
+  <div id="mailcheck" hidden>
+    <h2 id="mailsum" tabindex="-1"></h2>
+    <p class="note">Check this against the emails. Nothing is on the calendar yet.</p>
+    <ul id="mailpeople"></ul>
+    <div id="mailflags"></div>
+    <div class="foot-bar">
+      <p class="msg" id="mailaddmsg" role="status"></p>
+      <div class="row"><button type="button" class="btn quiet" data-act="mailback">Back</button><button type="button" class="btn" id="mailadd" data-act="mailadd"></button></div>
+    </div>
+  </div>
 </dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="/app.js"></script>

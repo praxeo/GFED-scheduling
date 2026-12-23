@@ -12,6 +12,8 @@ It is a Cloudflare Worker named `gfedschedule`. The shared password is a **Secre
 
 **Admin mode** has its own password, a second **Secret** named `ADMIN_PASSCODE`. It must be different from `PASSCODE`. The **Admin** link is at the bottom of the page.
 
+**Add from emails** is a button in admin mode. Paste an email thread of shift requests, check what was found, and one tap puts it all on the calendar. A Claude model reads the emails through Cloudflare, paid from the account's **AI Gateway** credits (**Credits Available**, **Manage**, **Top-up credits**). It costs about two cents a thread. Without credits, only this button stops working.
+
 **To publish a code change**, run `npm run deploy` with a Cloudflare login or API token. Merging into `main` does not publish anything by itself unless this repository is connected under the Worker's build settings.
 
 ## Work on it
@@ -22,3 +24,5 @@ echo 'PASSCODE=anything' > .dev.vars
 npm run dev
 npm test
 ```
+
+`npm run dev` and the tests use a stand-in AI (`dev/fake-ai.js`) that is free and answers with whatever is pasted.
