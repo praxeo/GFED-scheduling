@@ -1,53 +1,41 @@
-# GFED scheduling: project notes
+# GFED schedule: project notes
 
-Updated 2026-12-23.
+Updated 2026-12-23. `README.md` covers setup.
 
 ## This repository is public
 
-Never commit real physician names, real schedules, emails, the passcode, or any key. Sample data uses "Dr. A" to "Dr. E" only. Check the repository's visibility before assuming this has changed.
+Never commit real physician names, real schedules, emails, the password, or any key. Tests and examples use made-up names only. Check the repository's visibility before assuming this has changed.
 
 ## What it is for
 
-The full-time physicians pick their shifts first, and the main scheduler fills the rest from a larger pool. Requests currently arrive as separate emails, so nobody can easily see which shifts are still open. The replacement is one shared calendar everyone fills in, very easy to read, that outputs a plain list.
+The full-time physicians pick their shifts first, and the main scheduler fills the rest from a larger pool. Requests arrive as separate emails, so nobody can easily see which shifts are still open. This is one shared calendar everyone fills in, very easy to read, that outputs a plain list.
 
-## Settled
+## Settled by the owner
 
-- A custom web page, not a spreadsheet or form.
-- Four shifts, every day of the year: Day 6a-4p, D2 10a-8p, Evening 4p-2a, Night 8p-6a.
-- People type their name. No accounts.
-- You can add your name to a shift a colleague already has. The list flags shared shifts.
-- Points for taking open shifts. No scoreboard or ranking.
+- A custom web page on Cloudflare, behind one shared password. No accounts.
+- The name is `gfedschedule`.
+- Four shifts, every day of the year: Day (D1) 6a-4p, D2 10a-8p, Evening 4p-2a, Night 8p-6a.
+- People type their name. You can add your name to a shift a colleague already has.
+- No points, no game, no scoreboard. Instead: hours, a D1/D2/E/N breakdown, and weekends.
 - It must output a list that can be copied.
-- Keep it to one simple screen. An earlier version with a summary tab, per-person colors, swap requests and warnings was rejected as far too complex.
+- Keep it to one simple screen. An early version with per-person colors, swap requests and warnings was rejected as far too complex.
 
-## Shown in mockup v4, not yet confirmed
+## Choices made while building, not confirmed
 
-- Empty shifts say "Open"; a colleague's shift shows only their name.
-- The point count beside the name box: shifts this month where the typed name is first. It is not private, because typing a colleague's name shows theirs.
-- The list format: by physician, then shift type, then dates.
+- Weekend counts shifts that start on Saturday or Sunday. Friday evening and night do not count.
+- A shift with two names counts toward both people's totals.
+- Each shift is worked by exactly one physician, so two names on a shift is flagged in the list.
+- The page opens on next month.
+- Totals are listed alphabetically, never ranked.
+- No days-off markers and no warning when one person takes overlapping shifts.
+- Two spellings of a name count as two people. Capitals and extra spaces are ignored.
 
-## Assumed, needs confirming before launch
+## How it works
 
-- Each shift is worked by exactly one physician. Everything about shared shifts depends on this.
-- Where it is hosted, and whether a shared passcode is enough.
-- The director will use the link in place of emails.
-
-## Open, with a workable default
-
-- Whether sign-up order counts when two names are on one shift (default: show the order, decide nothing).
-- Marking days off (default: not supported).
-- Warning when one person takes overlapping shifts (default: none).
-- Which month opens first (default: next month; the mockup's fixed February 2027 is only a sample).
-- Two spellings of one name, or two people with the same name.
-
-## What the real version must handle that the mockup does not
-
-- Remember the typed name on each device, and show other people's changes without a reload.
-- Two people tapping the same open shift at once: the server decides who was first.
-- Undo must reverse only that person's change. The mockup restores the shift's whole earlier list, which would erase a name someone else added in between.
-- Anyone can type any name, so keep a record of additions and removals.
-- Say clearly when a save fails.
-
-## Files
-
-- `mockups/mockup-v4.html`: the current mockup, one self-contained file. Delete it once the real page exists.
+- `public/`: the page. Plain HTML, CSS and JavaScript with no build step.
+- `src/worker.js`: the server. One Durable Object holds the whole calendar in SQLite and handles one request at a time, so who was first is never ambiguous.
+- A tap on a shift the screen showed as open is refused if someone took it in the meantime, and the person is told who. A second tap adds their name.
+- A removed name is marked removed, not deleted. That feeds "Recent changes" and lets Undo restore the original place in line.
+- The page checks for changes every 10 seconds in use, every minute when idle, and never when hidden.
+- The sign-in cookie lasts 180 days and is signed with the password, so changing the password signs everyone out. Twenty wrong tries from one address in 15 minutes locks that address out for up to 15 minutes.
+- If `PASSCODE` is missing, the server refuses everyone.

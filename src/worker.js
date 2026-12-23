@@ -1,0 +1,185 @@
+import { DurableObject } from 'cloudflare:workers';
+
+const SHIFTS = ['D', 'D2', 'E', 'N'];
+const COOKIE = 'gfed';
+const COOKIE_DAYS = 180;
+const MAX_WRONG = 20; // wrong passwords allowed per address in WINDOW (a hospital network can share one address)
+const WINDOW = 15 * 60 * 1000;
+const UNDO_WINDOW = 2 * 60 * 1000;
+
+const nameKey = (s) => s.toLowerCase();
+const cleanName = (s) => (typeof s === 'string' ? s.trim().replace(/\s+/g, ' ') : '');
+
+/* ---------- The calendar. One instance, one request at a time, so "who was first" is never ambiguous. ---------- */
+export class Calendar extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    // A name taken off a shift is marked removed, not deleted. That gives the change log and lets Undo restore its place.
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS claims (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        day TEXT NOT NULL, shift TEXT NOT NULL, name TEXT NOT NULL, key TEXT NOT NULL,
+        added_at INTEGER NOT NULL, removed_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS claims_day ON claims (day);
+      CREATE UNIQUE INDEX IF NOT EXISTS claims_active ON claims (day, shift, key) WHERE removed_at IS NULL;
+      CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL);
+      INSERT OR IGNORE INTO meta VALUES ('rev', 0);
+      CREATE TABLE IF NOT EXISTS wrong_passwords (ip TEXT NOT NULL, at INTEGER NOT NULL);
+    `);
+  }
+
+  rev() { return this.sql.exec(`SELECT v FROM meta WHERE k = 'rev'`).one().v; }
+  changed() { this.sql.exec(`UPDATE meta SET v = v + 1 WHERE k = 'rev'`); }
+  namesOn(day, shift) {
+    return this.sql.exec(`SELECT name FROM claims WHERE day = ? AND shift = ? AND removed_at IS NULL ORDER BY id`, day, shift).toArray().map((r) => r.name);
+  }
+
+  /** The month's shifts, or null when nothing has changed since `knownRev`. */
+  month(month, knownRev) {
+    const rev = this.rev();
+    if (knownRev === rev) return null;
+    const claims = {};
+    for (const r of this.sql.exec(`SELECT day, shift, name FROM claims WHERE day >= ? AND day <= ? AND removed_at IS NULL ORDER BY id`, `${month}-01`, `${month}-31`)) {
+      (claims[`${r.day}|${r.shift}`] ??= []).push(r.name);
+    }
+    const people = this.sql.exec(`SELECT name, MIN(id) FROM claims WHERE removed_at IS NULL GROUP BY key`).toArray().map((r) => r.name);
+    return { month, rev, claims, people };
+  }
+
+  /** `sawOpen` is true when the person tapped a shift their screen showed as open. */
+  add(day, shift, name, sawOpen) {
+    const names = this.namesOn(day, shift);
+    if (!names.some((n) => nameKey(n) === nameKey(name))) {
+      if (sawOpen && names.length) return { result: 'taken', names };
+      this.sql.exec(`INSERT INTO claims (day, shift, name, key, added_at) VALUES (?, ?, ?, ?, ?)`, day, shift, name, nameKey(name), Date.now());
+      this.changed();
+    }
+    return { result: 'added', names: names.filter((n) => nameKey(n) !== nameKey(name)) };
+  }
+
+  remove(day, shift, name) {
+    const done = this.sql.exec(`UPDATE claims SET removed_at = ? WHERE day = ? AND shift = ? AND key = ? AND removed_at IS NULL`, Date.now(), day, shift, nameKey(name));
+    if (done.rowsWritten) this.changed();
+    return { result: 'removed' };
+  }
+
+  /** Undo for `remove`: puts the name back in its original place in line. */
+  restore(day, shift, name) {
+    const key = nameKey(name);
+    if (this.namesOn(day, shift).some((n) => nameKey(n) === key)) return { result: 'restored' };
+    const last = this.sql.exec(`SELECT id FROM claims WHERE day = ? AND shift = ? AND key = ? AND removed_at > ? ORDER BY removed_at DESC, id DESC LIMIT 1`, day, shift, key, Date.now() - UNDO_WINDOW).toArray()[0];
+    if (!last) return { result: 'too_late' };
+    this.sql.exec(`UPDATE claims SET removed_at = NULL WHERE id = ?`, last.id);
+    this.changed();
+    return { result: 'restored' };
+  }
+
+  log() {
+    return this.sql.exec(`
+      SELECT added_at AS at, 'took' AS did, name, day, shift, id FROM claims
+      UNION ALL SELECT removed_at, 'gave back', name, day, shift, id FROM claims WHERE removed_at IS NOT NULL
+      ORDER BY at DESC, id DESC LIMIT 100`).toArray().map(({ id, ...r }) => r);
+  }
+
+  /** False once an address has had too many wrong passwords recently. Counts this attempt if it was wrong. */
+  allowLogin(ip, correct) {
+    const now = Date.now();
+    this.sql.exec(`DELETE FROM wrong_passwords WHERE at < ?`, now - WINDOW);
+    if (this.sql.exec(`SELECT COUNT(*) AS n FROM wrong_passwords WHERE ip = ?`, ip).one().n >= MAX_WRONG) return false;
+    if (!correct) this.sql.exec(`INSERT INTO wrong_passwords VALUES (?, ?)`, ip, now);
+    return true;
+  }
+}
+
+/* ---------- Password and sign-in cookie. The cookie is signed with the password, so changing it signs everyone out. ---------- */
+const enc = new TextEncoder();
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+async function sameText(a, b) {
+  const [x, y] = await Promise.all([crypto.subtle.digest('SHA-256', enc.encode(a)), crypto.subtle.digest('SHA-256', enc.encode(b))]);
+  return crypto.subtle.timingSafeEqual(x, y);
+}
+async function sign(text, passcode) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(`gfed-cookie:${passcode}`), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', key, enc.encode(text)));
+}
+async function signedIn(request, passcode) {
+  const value = (request.headers.get('Cookie') || '').split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) || '';
+  const [expires, mac] = value.split('.');
+  if (!mac || !(Number(expires) > Date.now())) return false;
+  return sameText(mac, await sign(expires, passcode));
+}
+
+/* ---------- Requests ---------- */
+const json = (body, status = 200, headers = {}) =>
+  new Response(body === null ? null : JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers },
+  });
+
+function validMonth(m) { return /^20\d\d-(0[1-9]|1[0-2])$/.test(m || ''); }
+function validDay(d) {
+  if (typeof d !== 'string' || !/^20\d\d-\d\d-\d\d$/.test(d)) return false;
+  const t = new Date(`${d}T00:00:00Z`);
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
+}
+async function readBody(request) {
+  const text = await request.text();
+  if (text.length > 2000) return null;
+  try { const b = JSON.parse(text); return b && typeof b === 'object' ? b : null; } catch { return null; }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
+
+    const passcode = (env.PASSCODE || '').trim();
+    if (!passcode) return json({ error: 'not_set_up' }, 503); // no password set means nobody gets in
+
+    const route = `${request.method} ${url.pathname}`;
+    const origin = request.headers.get('Origin');
+    if (request.method !== 'GET' && origin && origin !== url.origin) return json({ error: 'bad_origin' }, 403);
+
+    const calendar = env.CALENDAR.get(env.CALENDAR.idFromName('gardendale'));
+
+    if (route === 'POST /api/login') {
+      const body = await readBody(request);
+      const correct = await sameText(String(body?.passcode ?? '').trim(), passcode);
+      if (!(await calendar.allowLogin(request.headers.get('CF-Connecting-IP') || 'unknown', correct))) return json({ error: 'too_many' }, 429);
+      if (!correct) return json({ error: 'wrong' }, 401);
+      const expires = String(Date.now() + COOKIE_DAYS * 864e5);
+      return json({ ok: true }, 200, {
+        'Set-Cookie': `${COOKIE}=${expires}.${await sign(expires, passcode)}; Path=/; Max-Age=${COOKIE_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax`,
+      });
+    }
+
+    if (!(await signedIn(request, passcode))) return json({ error: 'sign_in' }, 401);
+
+    if (route === 'GET /api/month') {
+      const m = url.searchParams.get('m');
+      if (!validMonth(m)) return json({ error: 'bad_month' }, 400);
+      const known = url.searchParams.get('rev');
+      const data = await calendar.month(m, known === null ? null : Number(known));
+      return data ? json(data) : json(null, 204);
+    }
+
+    if (route === 'POST /api/claim') {
+      const b = await readBody(request);
+      const name = cleanName(b?.name);
+      if (!b || !validDay(b.day) || !SHIFTS.includes(b.shift) || !name || name.length > 30) return json({ error: 'bad_request' }, 400);
+      let out;
+      if (b.action === 'add') out = await calendar.add(b.day, b.shift, name, b.sawOpen === true);
+      else if (b.action === 'remove') out = await calendar.remove(b.day, b.shift, name);
+      else if (b.action === 'restore') out = await calendar.restore(b.day, b.shift, name);
+      else return json({ error: 'bad_request' }, 400);
+      return json({ ...out, data: await calendar.month(b.day.slice(0, 7), null) });
+    }
+
+    if (route === 'GET /api/log') return json(await calendar.log());
+
+    return json({ error: 'not_found' }, 404);
+  },
+};

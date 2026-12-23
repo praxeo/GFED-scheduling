@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Gardendale shift requests</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<form class="app gate" id="gate" hidden>
+  <h1>Gardendale shift requests</h1>
+  <label for="pass">Password</label>
+  <input id="pass" type="password" autocomplete="current-password" required>
+  <button class="btn">Open the calendar</button>
+  <p id="gatemsg" role="alert"></p>
+</form>
+
+<div class="app" id="app" hidden>
+  <h1>Gardendale shift requests</h1>
+  <div class="name">
+    <label for="nm">Your name</label>
+    <input id="nm" list="names" maxlength="30" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Type your name">
+    <datalist id="names"></datalist>
+  </div>
+  <p class="how">Tap Open to take a shift. Tap your own name to give it back.</p>
+  <dl class="tally" id="tally" aria-label="Your totals this month" hidden></dl>
+  <p class="status" id="status" role="status" hidden></p>
+
+  <div class="bar">
+    <div class="month">
+      <button class="nav" data-act="prev" aria-label="Previous month">&#8249;</button>
+      <h2 id="monthname"></h2>
+      <button class="nav" data-act="next" aria-label="Next month">&#8250;</button>
+    </div>
+    <div class="seg">
+      <button data-act="tab" data-id="calendar">Calendar</button>
+      <button data-act="tab" data-id="totals">Totals</button>
+      <button data-act="tab" data-id="list">List</button>
+    </div>
+  </div>
+
+  <section id="calendar"></section>
+  <section id="totals" hidden></section>
+  <section id="list" hidden>
+    <div class="listhead"><span>This is what goes to the scheduler.</span><button class="btn" data-act="copy">Copy list</button></div>
+    <textarea id="out" readonly aria-label="List for the scheduler"></textarea>
+  </section>
+
+  <details class="log" id="log">
+    <summary>Recent changes</summary>
+    <ul id="logrows"></ul>
+  </details>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>
