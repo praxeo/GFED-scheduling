@@ -108,4 +108,22 @@ textarea { width: 100%; min-height: 440px; resize: vertical; background: var(--s
 .gate input { width: 100%; padding: 11px 12px; border: 1px solid var(--base); border-radius: 8px; background: var(--surface); }
 .gate .btn { width: 100%; margin-top: 10px; padding: 11px 14px; }
 .gate p { margin: 10px 0 0; }
+
+.btn.quiet { background: none; color: var(--ink); border-color: var(--base); }
+.btn:disabled { opacity: .5; }
+.link { border: 0; background: none; padding: 0; color: var(--ink2); text-decoration: underline; cursor: pointer; }
+.foot { margin: 22px 0 0; font-size: .85rem; }
+.adminbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 0; padding: 8px 8px 8px 12px; border: 2px solid var(--me); border-radius: 10px; background: color-mix(in srgb, var(--me) 12%, var(--surface)); font-size: .92rem; }
+dialog { width: min(360px, calc(100vw - 24px)); padding: 16px; border: 1px solid var(--base); border-radius: 12px; background: var(--surface); color: var(--ink); }
+dialog::backdrop { background: rgb(0 0 0 / .45); }
+dialog h2 { font-size: 1.15rem; margin: 0 0 12px; }
+dialog label { display: block; font-weight: 600; margin-bottom: 6px; }
+dialog input { flex: 1; width: 100%; min-width: 0; padding: 9px 11px; border: 1px solid var(--base); border-radius: 8px; background: var(--surface); }
+dialog .row { display: flex; justify-content: flex-end; gap: 8px; }
+dialog .msg { min-height: 1.45em; margin: 10px 0; font-size: .92rem; }
+dialog .msg .link { color: inherit; font-weight: 700; }
+#editnames { list-style: none; margin: 0 0 16px; padding: 0; }
+#editnames li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--hair); }
+#editnames span { min-width: 0; overflow-wrap: anywhere; }
+#editnames .none { color: var(--ink2); padding: 8px 0; }
 [hidden] { display: none !important; }

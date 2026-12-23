@@ -10,6 +10,8 @@ It is a Cloudflare Worker named `gfedschedule`. The shared password is a **Secre
 
 **To change the password**, edit `PASSCODE`. Everyone is signed out and needs the new one.
 
+**Admin mode** has its own password, a second **Secret** named `ADMIN_PASSCODE`. It must be different from `PASSCODE`. The **Admin** link is at the bottom of the page.
+
 **To publish a code change**, run `npm run deploy` with a Cloudflare login or API token. Merging into `main` does not publish anything by itself unless this repository is connected under the Worker's build settings.
 
 ## Work on it
