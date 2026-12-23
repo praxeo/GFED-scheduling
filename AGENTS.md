@@ -1,0 +1,41 @@
+# GFED schedule: project notes
+
+Updated 2026-12-23. `README.md` covers setup.
+
+## This repository is public
+
+Never commit real physician names, real schedules, emails, the password, or any key. Tests and examples use made-up names only. Check the repository's visibility before assuming this has changed.
+
+## What it is for
+
+The full-time physicians pick their shifts first, and the main scheduler fills the rest from a larger pool. Requests arrive as separate emails, so nobody can easily see which shifts are still open. This is one shared calendar everyone fills in, very easy to read, that outputs a plain list.
+
+## Settled by the owner
+
+- A custom web page on Cloudflare, behind one shared password. No accounts.
+- The name is `gfedschedule`.
+- Four shifts, every day of the year: Day (D1) 6a-4p, D2 10a-8p, Evening 4p-2a, Night 8p-6a.
+- People type their name. You can add your name to a shift a colleague already has.
+- No points, no game, no scoreboard. Instead: hours, a D1/D2/E/N breakdown, and weekends.
+- It must output a list that can be copied.
+- Keep it to one simple screen. An early version with per-person colors, swap requests and warnings was rejected as far too complex.
+
+## Choices made while building, not confirmed
+
+- Weekend counts shifts that start on Saturday or Sunday. Friday evening and night do not count.
+- A shift with two names counts toward both people's totals.
+- Each shift is worked by exactly one physician, so two names on a shift is flagged in the list.
+- The page opens on next month.
+- Totals are listed alphabetically, never ranked.
+- No days-off markers and no warning when one person takes overlapping shifts.
+- Two spellings of a name count as two people. Capitals and extra spaces are ignored.
+
+## How it works
+
+- `public/`: the page. Plain HTML, CSS and JavaScript with no build step. The files are bundled into the Worker as text and it serves them itself (`PAGE` in `src/worker.js`), so a new file has to be added there.
+- `src/worker.js`: the server. One Durable Object holds the whole calendar in SQLite and handles one request at a time, so who was first is never ambiguous.
+- A tap on a shift the screen showed as open is refused if someone took it in the meantime, and the person is told who. A second tap adds their name.
+- A removed name is marked removed, not deleted. That feeds "Recent changes" and lets Undo restore the original place in line.
+- The page checks for changes every 10 seconds in use, every minute when idle, and never when hidden.
+- The sign-in cookie lasts 180 days and is signed with the password, so changing the password signs everyone out. Twenty wrong tries from one address in 15 minutes locks that address out for up to 15 minutes.
+- If `PASSCODE` is missing, the server refuses everyone.

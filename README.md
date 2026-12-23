@@ -1,1 +1,22 @@
-# GFED-scheduling
+# GFED schedule
+
+A shared shift-request calendar for the Gardendale Freestanding Emergency Department.
+
+Physicians open one link, type the shared password and their name, and tap the shifts they want. Everyone sees the same calendar. Totals show each person's shifts, hours, D1/D2/E/N breakdown and weekend shifts. The List tab turns the month into plain text for the scheduler.
+
+## Where it runs
+
+It is a Cloudflare Worker named `gfedschedule`. The shared password is a **Secret** named `PASSCODE` in the Worker's **Settings**, under **Variables and Secrets**. Until it is set, nobody can get in.
+
+**To change the password**, edit `PASSCODE`. Everyone is signed out and needs the new one.
+
+**To publish a code change**, run `npm run deploy` with a Cloudflare login or API token. Merging into `main` does not publish anything by itself unless this repository is connected under the Worker's build settings.
+
+## Work on it
+
+```
+npm install
+echo 'PASSCODE=anything' > .dev.vars
+npm run dev
+npm test
+```

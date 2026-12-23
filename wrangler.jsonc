@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "gfedschedule",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  // The page's files are bundled into the Worker as text and served by it (see PAGE in src/worker.js).
+  "rules": [{ "type": "Text", "globs": ["**/public/*"], "fallthrough": true }],
+  // One small database holds the whole calendar.
+  "durable_objects": {
+    "bindings": [{ "name": "CALENDAR", "class_name": "Calendar" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Calendar"] }],
+  "observability": { "enabled": true }
+  // The shared password is a secret named PASSCODE, set in the Cloudflare dashboard. Never put it here.
+}

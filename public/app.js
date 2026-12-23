@@ -1,0 +1,246 @@
+const SHIFTS = [
+  { id: 'D',  name: 'Day',     short: 'D1', time: '6a–4p',  hours: 10 },
+  { id: 'D2', name: 'D2',      short: 'D2', time: '10a–8p', hours: 10 },
+  { id: 'E',  name: 'Evening', short: 'E',  time: '4p–2a',  hours: 10 },
+  { id: 'N',  name: 'Night',   short: 'N',  time: '8p–6a',  hours: 10 },
+];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const NAME_STORE = 'gfed-name';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+// People request ahead, so the page opens on next month.
+const start = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1);
+const state = { year: start.getFullYear(), month: start.getMonth(), tab: 'calendar', claims: null, people: [], rev: null };
+const busy = new Set();
+
+const ym = () => `${state.year}-${pad(state.month + 1)}`;
+const daysIn = () => new Date(state.year, state.month + 1, 0).getDate();
+const myName = () => $('nm').value.trim().replace(/\s+/g, ' ');
+function label(key) {
+  const [ds, sid] = key.split('|'); const [y, m, d] = ds.split('-').map(Number);
+  return `${SHIFTS.find((s) => s.id === sid).name}, ${DOW[new Date(y, m - 1, d).getDay()]} ${MONTHS[m - 1].slice(0, 3)} ${d}`;
+}
+
+/* ---------- Talking to the server ---------- */
+class SignedOut extends Error {}
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(10000),
+    ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  });
+  if (res.status === 401 && path !== '/api/login') { showGate(); throw new SignedOut(); }
+  return res;
+}
+function take(data) {
+  // Ignore answers for a month no longer on screen, or older than what is already shown.
+  if (!data || data.month !== ym() || (state.rev !== null && data.rev < state.rev)) return;
+  Object.assign(state, { claims: data.claims, people: data.people, rev: data.rev });
+  render();
+}
+async function load() {
+  const month = ym();
+  try {
+    const res = await api(`/api/month?m=${month}${state.rev === null ? '' : `&rev=${state.rev}`}`);
+    if (res.status === 503) { showGate('This page is not set up yet: its password has not been set in Cloudflare.'); return; }
+    if (!res.ok) throw new Error(res.status);
+    $('gate').hidden = true; $('app').hidden = false; $('status').hidden = true;
+    if (res.status !== 204) take(await res.json());
+  } catch (e) {
+    if (e instanceof SignedOut) return;
+    $('app').hidden = !$('gate').hidden;
+    $('status').hidden = false;
+    $('status').textContent = state.claims ? 'Can’t reach the calendar. What you see may be out of date. Trying again…' : 'Can’t reach the calendar. Trying again…';
+  }
+}
+
+// Check for other people's changes: every 10 seconds while in use, once a minute when the page sits idle, never when hidden.
+let lastUsed = Date.now(), poll = null;
+function schedule() {
+  clearTimeout(poll);
+  if (document.hidden || !$('gate').hidden) return;
+  poll = setTimeout(async () => { await load(); schedule(); }, Date.now() - lastUsed < 5 * 60e3 ? 10e3 : 60e3);
+}
+for (const ev of ['pointerdown', 'keydown', 'scroll']) addEventListener(ev, () => { const idle = Date.now() - lastUsed > 5 * 60e3; lastUsed = Date.now(); if (idle) refresh(); }, { passive: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+async function refresh() { await load(); schedule(); }
+
+/* ---------- Password screen ---------- */
+function showGate(msg = '') {
+  $('app').hidden = true; $('toast').hidden = true; $('gate').hidden = false; $('gatemsg').textContent = msg;
+  $('pass').focus();
+}
+$('gate').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('gate').querySelector('button'); btn.disabled = true; $('gatemsg').textContent = '';
+  try {
+    const res = await api('/api/login', { passcode: $('pass').value });
+    if (res.ok) { $('pass').value = ''; $('gate').hidden = true; await refresh(); }
+    else $('gatemsg').textContent = res.status === 401 ? 'That password isn’t right.' : res.status === 429 ? 'Too many wrong tries. Wait 15 minutes and try again.'
+      : res.status === 503 ? 'This page is not set up yet: its password has not been set in Cloudflare.' : 'Something went wrong. Try again.';
+  } catch { $('gatemsg').textContent = 'Can’t reach the calendar. Check your connection and try again.'; }
+  btn.disabled = false;
+});
+
+/* ---------- Taking and giving back shifts ---------- */
+let timer = null;
+function toast(msg, undo) {
+  const t = $('toast'); t.innerHTML = `<span>${esc(msg)}</span>`;
+  if (undo) { const b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = () => { t.hidden = true; undo(); }; t.appendChild(b); }
+  t.hidden = false; clearTimeout(timer); timer = setTimeout(() => { t.hidden = true; }, 6000);
+}
+async function send(key, name, action, sawOpen = false) {
+  if (busy.has(key)) return null;
+  busy.add(key); render();
+  const [day, shift] = key.split('|');
+  try {
+    const res = await api('/api/claim', { day, shift, name, action, sawOpen });
+    if (!res.ok) throw new Error(res.status);
+    const out = await res.json();
+    busy.delete(key); render(); take(out.data);
+    return out;
+  } catch (e) {
+    busy.delete(key); render();
+    if (!(e instanceof SignedOut)) { toast(`Couldn’t confirm ${label(key)} was saved. Check the calendar before you tap it again.`); load(); }
+    return null;
+  }
+}
+async function tap(key) {
+  const me = myName();
+  if (!me) { toast('Type your name at the top first.'); $('nm').focus(); return; }
+  const names = state.claims[key] || [];
+  if (names.some((n) => same(n, me))) {
+    if (await send(key, me, 'remove')) {
+      toast(`Gave back ${label(key)}.`, async () => { if ((await send(key, me, 'restore'))?.result === 'too_late') toast('Too late to undo. Tap the shift to take it again.'); });
+    }
+    return;
+  }
+  const out = await send(key, me, 'add', names.length === 0);
+  if (!out) return;
+  if (out.result === 'taken') { toast(`${out.names.join(' and ')} just took ${label(key)}. Tap it again to add your name too.`); return; }
+  toast(out.names.length ? `Added you to ${label(key)} with ${out.names.join(' and ')}.` : `${label(key)} is yours.`, () => send(key, me, 'remove'));
+}
+
+/* ---------- Counting ---------- */
+function people() {
+  const seen = new Map();
+  for (const k of Object.keys(state.claims).sort()) for (const n of state.claims[k]) if (!seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n);
+  return [...seen.values()].sort((a, b) => a.localeCompare(b));
+}
+/* A person's month: shifts, hours, one count per shift type, and shifts that start on a Saturday or Sunday */
+function totals(person) {
+  const t = { shifts: 0, hours: 0, weekend: 0, by: Object.fromEntries(SHIFTS.map((s) => [s.id, 0])) };
+  for (const k in state.claims) {
+    if (!state.claims[k].some((n) => same(n, person))) continue;
+    const s = SHIFTS.find((x) => x.id === k.split('|')[1]), dow = new Date(state.year, state.month, +k.slice(8, 10)).getDay();
+    t.shifts++; t.hours += s.hours; t.by[s.id]++; if (dow === 0 || dow === 6) t.weekend++;
+  }
+  return t;
+}
+const COLS = [['Shifts', (t) => t.shifts], ['Hours', (t) => t.hours], ...SHIFTS.map((s) => [s.short, (t) => t.by[s.id]]), ['Weekend', (t) => t.weekend]];
+
+/* ---------- Drawing the page ---------- */
+function renderTally() {
+  const me = myName(); $('tally').hidden = !me; if (!me) return;
+  const t = totals(me);
+  $('tally').innerHTML = COLS.map(([name, get]) => `<div><dt>${name}</dt><dd>${get(t)}</dd></div>`).join('');
+}
+
+function renderCalendar() {
+  const me = myName();
+  let h = `<table><thead><tr><th scope="col"></th>${SHIFTS.map((s) => `<th scope="col">${s.id === 'D' ? 'Day (D1)' : s.name}<small>${s.time}</small></th>`).join('')}</tr></thead><tbody>`;
+  for (let d = 1; d <= daysIn(); d++) {
+    const dow = new Date(state.year, state.month, d).getDay();
+    h += `<tr class="${dow === 0 || dow === 6 ? 'weekend' : ''}${dow === 0 && d > 1 ? ' wk' : ''}"><th scope="row">${DOW[dow]} <b>${d}</b></th>`;
+    for (const s of SHIFTS) {
+      const k = `${ym()}-${pad(d)}|${s.id}`, who = state.claims[k];
+      const cls = !who ? '' : me && who.some((n) => same(n, me)) ? ' taken mine' : ' taken';
+      const inner = !who ? '<span>Open</span>' : who.map((n, i) => `<span class="${me && same(n, me) ? 'me' : ''}${i ? ' also' : ''}">${i ? '+ ' : ''}${esc(n)}</span>`).join('');
+      h += `<td><button class="slot${cls}" data-act="slot" data-key="${k}"${busy.has(k) ? ' aria-busy="true"' : ''} aria-label="${esc(label(k))}, ${who ? esc(who.join(' and ')) : 'open'}">${inner}</button></td>`;
+    }
+    h += '</tr>';
+  }
+  const focused = document.activeElement?.dataset?.key; // redrawing must not lose a keyboard user's place
+  $('calendar').innerHTML = h + '</tbody></table>';
+  if (focused) $('calendar').querySelector(`[data-key="${focused}"]`)?.focus({ preventScroll: true });
+}
+
+function renderTotals() {
+  const me = myName(), rows = people().map((p) => [p, totals(p)]);
+  if (!rows.length) { $('totals').innerHTML = `<p class="note">Nobody has taken a shift in ${MONTHS[state.month]} yet.</p>`; return; }
+  const cls = (i) => (i === 2 || i === 6 ? 'n g' : 'n');
+  const shared = Object.values(state.claims).some((names) => names.length > 1);
+  $('totals').innerHTML = `<table class="totals"><thead><tr><th scope="col">Name</th>${COLS.map(([n], i) => `<th scope="col" class="${cls(i)}">${n}</th>`).join('')}</tr></thead><tbody>${
+    rows.map(([p, t]) => `<tr class="${me && same(p, me) ? 'me' : ''}"><th scope="row">${esc(p)}</th>${COLS.map(([, get], i) => `<td class="${cls(i)}">${get(t)}</td>`).join('')}</tr>`).join('')
+  }</tbody></table><p class="note">Weekend means shifts that start on Saturday or Sunday.${shared ? ' A shift with two names counts for both people.' : ''}</p>`;
+}
+
+function listText() {
+  const mon = MONTHS[state.month].slice(0, 3), keys = Object.keys(state.claims).sort();
+  const lines = [`Gardendale FED shift requests, ${MONTHS[state.month]} ${state.year}`, ''];
+  for (const p of people()) {
+    const mine = keys.filter((k) => state.claims[k].some((n) => same(n, p)));
+    lines.push(`${p} (${mine.length} shift${mine.length > 1 ? 's' : ''})`);
+    for (const s of SHIFTS) {
+      const ds = mine.filter((k) => k.endsWith('|' + s.id)).map((k) => +k.slice(8, 10) + (state.claims[k].length > 1 ? '*' : ''));
+      if (ds.length) lines.push(`  ${s.name} (${s.time}): ${mon} ${ds.join(', ')}`);
+    }
+    lines.push('');
+  }
+  const total = daysIn() * SHIFTS.length;
+  lines.push(`Open for the pool: ${total - keys.length} of ${total} shifts`);
+  const multi = keys.filter((k) => state.claims[k].length > 1);
+  if (multi.length) { lines.push('', '* More than one name on this shift, in the order they signed up:'); for (const k of multi) lines.push(`  ${label(k)}: ${state.claims[k].join(', ')}`); }
+  return lines.join('\n');
+}
+
+function render() {
+  $('monthname').textContent = `${MONTHS[state.month]} ${state.year}`;
+  for (const b of document.querySelectorAll('[data-act="tab"]')) b.setAttribute('aria-pressed', b.dataset.id === state.tab);
+  for (const id of ['calendar', 'totals', 'list']) $(id).hidden = state.tab !== id || !state.claims;
+  if (!state.claims) { $('tally').hidden = true; return; }
+  $('names').innerHTML = state.people.map((p) => `<option value="${esc(p)}">`).join('');
+  renderTally(); renderCalendar(); renderTotals();
+  const text = listText(); if ($('out').value !== text) $('out').value = text;
+  if ($('log').open) loadLog();
+}
+
+let logRev = null;
+async function loadLog() {
+  if (logRev === state.rev) return;
+  logRev = state.rev;
+  try {
+    const res = await api('/api/log'); if (!res.ok) throw new Error(res.status);
+    const rows = await res.json();
+    $('logrows').innerHTML = rows.map((r) => `<li><time>${new Date(r.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time> ${esc(r.name)} ${r.did} ${esc(label(`${r.day}|${r.shift}`))}</li>`).join('') || '<li>No changes yet.</li>';
+  } catch { logRev = null; }
+}
+$('log').addEventListener('toggle', () => { if ($('log').open) loadLog(); });
+
+function move(by) {
+  const d = new Date(state.year, state.month + by, 1);
+  Object.assign(state, { year: d.getFullYear(), month: d.getMonth(), claims: null, rev: null });
+  render(); refresh();
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  switch (b.dataset.act) {
+    case 'prev': move(-1); return;
+    case 'next': move(1); return;
+    case 'tab': state.tab = b.dataset.id; render(); return;
+    case 'slot': tap(b.dataset.key); return;
+    case 'copy': {
+      const t = $('out'); t.select();
+      navigator.clipboard.writeText(t.value).then(() => toast('Copied. Paste it into an email.'), () => toast('Select the list and copy it by hand.'));
+    }
+  }
+});
+
+const store = { get: () => { try { return localStorage.getItem(NAME_STORE) || ''; } catch { return ''; } }, set: (v) => { try { localStorage.setItem(NAME_STORE, v); } catch { /* private browsing */ } } };
+$('nm').value = store.get();
+$('nm').addEventListener('input', () => { store.set(myName()); if (state.claims) { renderTally(); renderCalendar(); renderTotals(); } });
+render(); refresh();
