@@ -28,7 +28,7 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - Weekend counts shifts that start on Saturday or Sunday. Friday evening and night do not count.
 - A shift with two names counts toward both people's totals.
 - Each shift is worked by exactly one physician, so two names on a shift is flagged in the list.
-- The page opens on next month.
+- The page opens on the month people are requesting now, which the owner sets (`REQUESTING` in `public/app.js`). Once that month arrives, it opens on next month instead. The arrows reach any month.
 - Totals are listed alphabetically, never ranked.
 - On screens 1160 px or wider, a month grid sits beside the list (`renderSide`): open, taken and yours for each day's four shifts. Tapping a day goes to it in the list. It never changes a shift. Phones and narrow windows do not show it.
 - No days-off markers and no warning when one person takes overlapping shifts.
@@ -42,6 +42,7 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - A tap on a shift the screen showed as open is refused if someone took it in the meantime, and the person is told who. A second tap adds their name.
 - A removed name is marked removed, not deleted. That feeds "Recent changes" and lets Undo restore the original place in line.
 - The page checks for changes every 10 seconds in use, every minute when idle, and never when hidden.
+- The calendar lives at gfedschedule.com, bought through Cloudflare Registrar and attached by `routes` in `wrangler.jsonc`. Its `workers.dev` address still works, with the same data, in case a work network blocks a new domain. `src/address.js` sends www and plain http to https://gfedschedule.com, because the sign-in cookie needs https.
 - The sign-in cookie lasts 180 days and is signed with the password, so changing the password signs everyone out. Twenty wrong tries from one address in 15 minutes locks that address out for up to 15 minutes.
 - If `PASSCODE` is missing, the server refuses everyone.
 - Admin mode uses a second secret, `ADMIN_PASSCODE`, and a second cookie that lasts 30 days. It stays off if that secret is missing or the same as `PASSCODE`. Giving the password only unlocks the two buttons. While **Edit** is on, a tap on any shift opens a box to add or remove names, and "Recent changes" says the admin did it.

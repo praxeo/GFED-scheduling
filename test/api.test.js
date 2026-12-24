@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { senders } from '../src/read-requests.js';
+import { rightAddress } from '../src/address.js';
 
 const PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, PASS = 'made-up-pass', ADMIN = 'made-up-admin';
 let server, dir, cookie, adminCookie;
@@ -226,4 +227,12 @@ test('guessing the password gets cut off, even with the right one afterwards', a
   assert.equal((await call('/api/login', { auth: false, body: { passcode: PASS } })).status, 429);
   assert.equal((await call('/api/login', { body: { passcode: ADMIN, admin: true } })).status, 429);
   assert.equal((await call('/api/month?m=2027-02')).status, 200, 'people already signed in are not affected');
+});
+
+test('www and plain http go to the one secure address, and other addresses are left alone', () => {
+  const go = (u) => rightAddress(new URL(u));
+  assert.equal(go('http://gfedschedule.com/'), 'https://gfedschedule.com/');
+  assert.equal(go('http://www.gfedschedule.com/?a=1'), 'https://gfedschedule.com/?a=1');
+  assert.equal(go('https://www.gfedschedule.com/api/month?m=2027-04'), 'https://gfedschedule.com/api/month?m=2027-04');
+  for (const fine of ['https://gfedschedule.com/', 'https://gfedschedule.example.workers.dev/', 'http://localhost:8787/', 'http://127.0.0.1:8799/api/month']) assert.equal(go(fine), null);
 });

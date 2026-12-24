@@ -13,8 +13,9 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const pad = (n) => String(n).padStart(2, '0');
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
-// People request ahead, so the page opens on next month.
-const start = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1);
+// The month people are requesting now, which the owner sets. Once it arrives, the page opens on next month instead.
+const REQUESTING = new Date(2027, 3, 1); // April 2027 (months count from 0)
+const start = new Date(Math.max(REQUESTING, new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1)));
 const state = { year: start.getFullYear(), month: start.getMonth(), tab: 'calendar', claims: null, people: [], rev: null, admin: false, editing: false }; // admin: this device has given the admin password
 const busy = new Set();
 

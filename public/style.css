@@ -63,6 +63,7 @@ h1 { font-size: 1rem; font-weight: 600; margin: 0 0 10px; }
 
 table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; background: var(--surface); border: 1px solid var(--hair); border-radius: 10px; }
 thead th { position: sticky; top: 0; z-index: 2; background: var(--surface); text-align: left; font-weight: 650; padding: 8px 6px; border-bottom: 1px solid var(--base); }
+#calendar thead th { padding-left: 12px; } /* in line with the text in the shifts below */
 thead th:first-child { width: 62px; border-top-left-radius: 10px; }
 thead th:last-child { border-top-right-radius: 10px; }
 thead small { display: block; font-weight: 400; color: var(--ink2); font-size: .78rem; }
@@ -84,6 +85,7 @@ tr.wk th, tr.wk td { border-top: 1px solid var(--base); }
 .slot .me { font-weight: 700; }
 .slot .also { font-size: .82rem; }
 @media (max-width: 520px) {
+  #calendar thead th { padding-left: 7px; padding-right: 0; }
   thead th:first-child { width: 54px; }
   tbody th { padding-left: 6px; font-size: .82rem; }
   td { padding: 2px; }

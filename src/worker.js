@@ -4,6 +4,7 @@ import styleCss from '../public/style.css';
 import appJs from '../public/app.js';
 import faviconSvg from '../public/favicon.svg';
 import { MAX_TEXT, SHIFTS, cleanName, readRequests, tidyPeople } from './read-requests.js';
+import { rightAddress } from './address.js';
 
 const COOKIE = 'gfed';
 const COOKIE_DAYS = 180;
@@ -189,7 +190,8 @@ async function readBody(request, max = 2000) {
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
+    const url = new URL(request.url), move = rightAddress(url);
+    if (move) return Response.redirect(move, 301);
     if (!url.pathname.startsWith('/api/')) return servePage(request, url.pathname);
 
     const passcode = (env.PASSCODE || '').trim();
