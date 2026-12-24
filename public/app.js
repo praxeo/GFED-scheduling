@@ -324,6 +324,31 @@ function renderCalendar() {
   if (focused) $('calendar').querySelector(`[data-key="${focused}"]`)?.focus({ preventScroll: true });
 }
 
+/* The whole month at a glance, beside the list on a wide screen. Tapping a day goes to it in the list. */
+function renderSide() {
+  const me = myName(), blank = new Date(state.year, state.month, 1).getDay(), mark = (cls, text) => `<span class="mark${cls}">${text}</span>`;
+  let h = DOW.map((d) => `<div class="dow">${d}</div>`).join('');
+  for (let i = 0; i < blank; i++) h += `<div class="day off"></div>`;
+  for (let d = 1; d <= daysIn(); d++) {
+    const dow = (blank + d - 1) % 7, open = [];
+    const marks = SHIFTS.map((s) => {
+      const who = state.claims[`${ym()}-${pad(d)}|${s.id}`]; if (!who) open.push(s.name);
+      return mark(!who ? ' open' : me && who.some((n) => same(n, me)) ? ' mine' : '', s.short);
+    });
+    h += `<button class="day${dow === 0 || dow === 6 ? ' off' : ''}" data-act="day" data-day="${d}" aria-label="${DOW[dow]} ${d}, ${open.length ? `open: ${open.join(', ')}` : 'all taken'}"><b>${d}</b><span class="marks">${marks.join('')}</span></button>`;
+  }
+  for (let i = blank + daysIn(); i % 7; i++) h += `<div class="day off"></div>`;
+  const focused = document.activeElement?.dataset?.day;
+  $('side').innerHTML = `<h2>${MONTHS[state.month]} at a glance</h2><div class="grid">${h}</div><p class="key"><span>${mark(' open', 'D1')}Open</span><span>${mark('', 'D1')}Taken</span>${me ? `<span>${mark(' mine', 'D1')}Yours</span>` : ''}</p>`;
+  if (focused) $('side').querySelector(`[data-day="${focused}"]`)?.focus({ preventScroll: true });
+}
+function goToDay(d) {
+  if (state.tab !== 'calendar') { state.tab = 'calendar'; render(); }
+  const row = $('calendar').querySelector(`[data-key="${ym()}-${pad(d)}|D"]`).closest('tr');
+  row.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  row.classList.remove('found'); void row.offsetWidth; row.classList.add('found');
+}
+
 function renderTotals() {
   const me = myName(), rows = people().map((p) => [p, totals(p)]);
   if (!rows.length) { $('totals').innerHTML = `<p class="note">Nobody has taken a shift in ${MONTHS[state.month]} yet.</p>`; return; }
@@ -359,9 +384,10 @@ function render() {
   for (const id of ['calendar', 'totals', 'list']) $(id).hidden = state.tab !== id || !state.claims;
   for (const id of ['how', 'tools']) $(id).hidden = state.editing;
   $('editbar').hidden = !state.editing; $('lock').hidden = !state.admin;
+  $('side').hidden = !state.claims;
   if (!state.claims) { $('tally').hidden = true; return; }
   $('names').innerHTML = state.people.map((p) => `<option value="${esc(p)}">`).join('');
-  renderTally(); renderCalendar(); renderTotals(); renderEdit();
+  renderTally(); renderCalendar(); renderSide(); renderTotals(); renderEdit();
   const text = listText(); if ($('out').value !== text) $('out').value = text;
   if ($('log').open) loadLog();
 }
@@ -390,6 +416,7 @@ document.addEventListener('click', (e) => {
   switch (b.dataset.act) {
     case 'prev': move(-1); return;
     case 'next': move(1); return;
+    case 'day': goToDay(+b.dataset.day); return;
     case 'tab': state.tab = b.dataset.id; render(); return;
     case 'slot': tap(b.dataset.key); return;
     case 'edit': case 'mail': adminAct(b.dataset.act); return;
@@ -408,5 +435,5 @@ document.addEventListener('click', (e) => {
 
 const store = { get: () => { try { return localStorage.getItem(NAME_STORE) || ''; } catch { return ''; } }, set: (v) => { try { localStorage.setItem(NAME_STORE, v); } catch { /* private browsing */ } } };
 $('nm').value = store.get();
-$('nm').addEventListener('input', () => { store.set(myName()); if (state.claims) { renderTally(); renderCalendar(); renderTotals(); } });
+$('nm').addEventListener('input', () => { store.set(myName()); if (state.claims) { renderTally(); renderCalendar(); renderSide(); renderTotals(); } });
 render(); refresh();
