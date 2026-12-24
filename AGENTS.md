@@ -28,7 +28,7 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - Weekend counts shifts that start on Saturday or Sunday. Friday evening and night do not count.
 - A shift with two names counts toward both people's totals.
 - Each shift is worked by exactly one physician, so two names on a shift is flagged in the list.
-- The page opens on next month.
+- The page opens on the month people are requesting now, which the owner sets (`REQUESTING` in `public/app.js`). Once that month arrives, it opens on next month instead. The arrows reach any month.
 - Totals are listed alphabetically, never ranked.
 - On screens 1160 px or wider, a month grid sits beside the list (`renderSide`): open, taken and yours for each day's four shifts. Tapping a day goes to it in the list. It never changes a shift. Phones and narrow windows do not show it.
 - No days-off markers and no warning when one person takes overlapping shifts.
