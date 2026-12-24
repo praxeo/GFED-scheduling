@@ -10,7 +10,9 @@ It is a Cloudflare Worker named `gfedschedule`. The shared password is a **Secre
 
 **To change the password**, edit `PASSCODE`. Everyone is signed out and needs the new one.
 
-**Admin mode** has its own password, a second **Secret** named `ADMIN_PASSCODE`. It must be different from `PASSCODE`. The **Admin** link is at the bottom of the page.
+**Edit** and **Add from emails** are on the page for everyone, but need the admin password. That is a second **Secret** named `ADMIN_PASSCODE`, and it must be different from `PASSCODE`. A device that has given it is not asked again for 30 days, unless someone uses the link at the bottom of the page. **Edit** lets you change who is on any shift.
+
+For **Add from emails**, paste an email thread of shift requests, check what was found, and one tap puts it all on the calendar. A Claude model reads the emails through Cloudflare, paid from the account's **AI Gateway** credits (**Credits Available**, **Manage**, **Top-up credits**). It costs about two cents a thread. Without credits, only this button stops working.
 
 **To publish a code change**, run `npm run deploy` with a Cloudflare login or API token. Merging into `main` does not publish anything by itself unless this repository is connected under the Worker's build settings.
 
@@ -22,3 +24,5 @@ echo 'PASSCODE=anything' > .dev.vars
 npm run dev
 npm test
 ```
+
+`npm run dev` and the tests use a stand-in AI (`dev/fake-ai.js`) that is free and answers with whatever is pasted.

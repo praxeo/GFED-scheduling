@@ -3,8 +3,8 @@ import indexHtml from '../public/index.html';
 import styleCss from '../public/style.css';
 import appJs from '../public/app.js';
 import faviconSvg from '../public/favicon.svg';
+import { MAX_TEXT, SHIFTS, cleanName, readRequests, tidyPeople } from './read-requests.js';
 
-const SHIFTS = ['D', 'D2', 'E', 'N'];
 const COOKIE = 'gfed';
 const COOKIE_DAYS = 180;
 const ADMIN_COOKIE = 'gfed_admin';
@@ -14,7 +14,6 @@ const WINDOW = 15 * 60 * 1000;
 const UNDO_WINDOW = 2 * 60 * 1000;
 
 const nameKey = (s) => s.toLowerCase();
-const cleanName = (s) => (typeof s === 'string' ? s.trim().replace(/\s+/g, ' ') : '');
 
 /* ---------- The calendar. One instance, one request at a time, so "who was first" is never ambiguous. ---------- */
 export class Calendar extends DurableObject {
@@ -64,10 +63,28 @@ export class Calendar extends DurableObject {
     const names = this.namesOn(day, shift);
     if (!names.some((n) => nameKey(n) === nameKey(name))) {
       if (sawOpen && names.length) return { result: 'taken', names };
-      this.sql.exec(`INSERT INTO claims (day, shift, name, key, added_at, added_by_admin) VALUES (?, ?, ?, ?, ?, ?)`, day, shift, name, nameKey(name), Date.now(), byAdmin ? 1 : 0);
+      this.put(day, shift, name, byAdmin);
       this.changed();
     }
     return { result: 'added', names: names.filter((n) => nameKey(n) !== nameKey(name)) };
+  }
+  put(day, shift, name, byAdmin) {
+    return this.sql.exec(`INSERT INTO claims (day, shift, name, key, added_at, added_by_admin) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`, day, shift, name, nameKey(name), Date.now(), byAdmin ? 1 : 0).one().id;
+  }
+
+  /** Admin: adds a whole month of requests at once and skips names already on a shift. Returns the new ids, which `undoMany` takes. */
+  addMany(month, people) {
+    const ids = [];
+    for (const p of people) for (const shift of SHIFTS) for (const d of p[shift]) {
+      const day = `${month}-${String(d).padStart(2, '0')}`;
+      if (!this.namesOn(day, shift).some((n) => nameKey(n) === nameKey(p.name))) ids.push(this.put(day, shift, p.name, true));
+    }
+    if (ids.length) this.changed();
+    return ids;
+  }
+  undoMany(ids) {
+    for (const id of ids) this.sql.exec(`UPDATE claims SET removed_at = ?, removed_by_admin = 1 WHERE id = ? AND added_by_admin = 1 AND removed_at IS NULL`, Date.now(), id);
+    this.changed();
   }
 
   remove(day, shift, name, byAdmin = false) {
@@ -91,7 +108,7 @@ export class Calendar extends DurableObject {
     return this.sql.exec(`
       SELECT added_at AS at, 'took' AS did, added_by_admin AS admin, name, day, shift, id FROM claims
       UNION ALL SELECT removed_at, 'gave back', removed_by_admin, name, day, shift, id FROM claims WHERE removed_at IS NOT NULL
-      ORDER BY at DESC, id DESC LIMIT 100`).toArray().map(({ id, ...r }) => ({ ...r, admin: r.admin === 1 }));
+      ORDER BY at DESC, id DESC LIMIT 300`).toArray().map(({ id, ...r }) => ({ ...r, admin: r.admin === 1 }));
   }
 
   /** False once an address has had too many wrong passwords recently. Counts this attempt if it was wrong. */
@@ -164,9 +181,9 @@ function validDay(d) {
   const t = new Date(`${d}T00:00:00Z`);
   return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
 }
-async function readBody(request) {
+async function readBody(request, max = 2000) {
   const text = await request.text();
-  if (text.length > 2000) return null;
+  if (text.length > max) return null;
   try { const b = JSON.parse(text); return b && typeof b === 'object' ? b : null; } catch { return null; }
 }
 
@@ -226,6 +243,33 @@ export default {
       else if (b.action === 'restore') out = await calendar.restore(b.day, b.shift, name);
       else return json({ error: 'bad_request' }, 400);
       return json({ ...out, data: { ...(await calendar.month(b.day.slice(0, 7), null)), admin } });
+    }
+
+    if (route === 'POST /api/read-emails') { // looks only: the admin checks the answer before /api/add-many puts it on the calendar
+      if (!admin) return json({ error: 'not_admin' }, 403);
+      const text = (await readBody(request, MAX_TEXT * 2))?.text;
+      if (typeof text !== 'string' || text.length > MAX_TEXT) return json({ error: 'too_long' }, 413);
+      if (!text.trim()) return json({ error: 'bad_request' }, 400);
+      let found;
+      try { found = await readRequests(env.AI, text, new Date()); } catch (e) {
+        console.error('Reading emails failed:', e?.message);
+        return json({ error: /credit|balance|402/i.test(e?.message) ? 'no_credits' : 'ai_failed' }, 502);
+      }
+      if (!found) return json({ error: 'ai_failed' }, 502);
+      return json({ ...found, claims: (await calendar.month(found.month, null)).claims });
+    }
+    if (route === 'POST /api/add-many') {
+      if (!admin) return json({ error: 'not_admin' }, 403);
+      const b = await readBody(request, 50000);
+      if (!validMonth(b?.month)) return json({ error: 'bad_request' }, 400);
+      return json({ ids: await calendar.addMany(b.month, tidyPeople(b.people, b.month)) });
+    }
+    if (route === 'POST /api/undo-many') {
+      if (!admin) return json({ error: 'not_admin' }, 403);
+      const ids = (await readBody(request, 50000))?.ids;
+      if (!Array.isArray(ids) || !ids.every(Number.isInteger)) return json({ error: 'bad_request' }, 400);
+      await calendar.undoMany(ids);
+      return json({ ok: true });
     }
 
     if (route === 'GET /api/log') return json(await calendar.log());

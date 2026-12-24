@@ -17,15 +17,19 @@
   <p id="gatemsg" role="alert"></p>
 </form>
 
-<div class="app" id="app" hidden>
+<div class="cols" id="app" hidden>
+<div class="app">
   <h1>Gardendale shift requests</h1>
+  <div class="top">
   <div class="name">
     <label for="nm">Last name</label>
     <input id="nm" list="names" maxlength="30" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Type your last name">
     <datalist id="names"></datalist>
   </div>
   <p class="how" id="how">Tap Open to take a shift. Tap your own name to give it back.</p>
-  <p class="adminbar" id="adminbar" hidden><span><b>Admin mode.</b> Tap any shift to change who is on it.</span><button class="btn" data-act="adminoff">Turn off</button></p>
+  <p class="tools" id="tools"><button class="btn quiet" data-act="edit">Edit</button><button class="btn quiet" data-act="mail">Add from emails</button></p>
+  </div>
+  <p class="adminbar" id="editbar" hidden><span><b>Editing.</b> Tap any shift to change who is on it.</span><button class="btn" data-act="editdone">Done</button></p>
   <dl class="tally" id="tally" aria-label="Your totals this month" hidden></dl>
   <p class="status" id="status" role="status" hidden></p>
 
@@ -53,15 +57,17 @@
     <summary>Recent changes</summary>
     <ul id="logrows"></ul>
   </details>
-  <p class="foot"><button class="link" id="adminlink" data-act="adminon">Admin</button></p>
+  <p class="foot"><button class="link" id="lock" data-act="adminoff" hidden>Ask for the admin password again on this device</button></p>
+</div>
+<aside class="side" id="side" aria-label="The month at a glance"></aside>
 </div>
 <dialog id="admindlg" aria-labelledby="admintitle">
   <form id="adminform">
-    <h2 id="admintitle">Admin</h2>
+    <h2 id="admintitle"></h2>
     <label for="adminpass">Admin password</label>
     <input id="adminpass" type="password" autocomplete="off" required>
     <p class="msg" id="adminmsg" role="alert"></p>
-    <div class="row"><button type="button" class="btn quiet" data-act="close">Cancel</button><button class="btn">Turn on admin</button></div>
+    <div class="row"><button type="button" class="btn quiet" data-act="close">Cancel</button><button class="btn">Continue</button></div>
   </form>
 </dialog>
 <dialog id="editdlg" aria-labelledby="edittitle">
@@ -73,6 +79,25 @@
   </form>
   <p class="msg" id="editmsg" role="status"></p>
   <div class="row"><button type="button" class="btn quiet" data-act="close">Done</button></div>
+</dialog>
+<dialog id="maildlg" aria-labelledby="mailtitle">
+  <form id="mailform">
+    <h2 id="mailtitle">Add from emails</h2>
+    <label for="mailtext">Paste the whole email thread</label>
+    <textarea id="mailtext" spellcheck="false" required></textarea>
+    <p class="msg" id="mailmsg" role="status"></p>
+    <div class="row"><button type="button" class="btn quiet" data-act="close">Cancel</button><button class="btn" id="mailread">Read it</button></div>
+  </form>
+  <div id="mailcheck" hidden>
+    <h2 id="mailsum" tabindex="-1"></h2>
+    <p class="note">Check this against the emails. Nothing is on the calendar yet.</p>
+    <ul id="mailpeople"></ul>
+    <div id="mailflags"></div>
+    <div class="foot-bar">
+      <p class="msg" id="mailaddmsg" role="status"></p>
+      <div class="row"><button type="button" class="btn quiet" data-act="mailback">Back</button><button type="button" class="btn" id="mailadd" data-act="mailadd"></button></div>
+    </div>
+  </div>
 </dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="/app.js"></script>

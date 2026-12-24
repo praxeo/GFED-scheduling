@@ -15,7 +15,7 @@ const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 // People request ahead, so the page opens on next month.
 const start = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1);
-const state = { year: start.getFullYear(), month: start.getMonth(), tab: 'calendar', claims: null, people: [], rev: null, admin: false };
+const state = { year: start.getFullYear(), month: start.getMonth(), tab: 'calendar', claims: null, people: [], rev: null, admin: false, editing: false }; // admin: this device has given the admin password
 const busy = new Set();
 
 const ym = () => `${state.year}-${pad(state.month + 1)}`;
@@ -28,9 +28,9 @@ function label(key) {
 
 /* ---------- Talking to the server ---------- */
 class SignedOut extends Error {}
-async function api(path, body) {
+async function api(path, body, seconds = 10) {
   const res = await fetch(path, {
-    method: body ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(10000),
+    method: body ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(seconds * 1000),
     ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   if (res.status === 401 && path !== '/api/login') { showGate(); throw new SignedOut(); }
@@ -71,7 +71,7 @@ async function refresh() { await load(); schedule(); }
 
 /* ---------- Password screen ---------- */
 function showGate(msg = '') {
-  $('admindlg').close(); $('editdlg').close();
+  $('admindlg').close(); $('editdlg').close(); $('maildlg').close();
   $('app').hidden = true; $('toast').hidden = true; $('gate').hidden = false; $('gatemsg').textContent = msg;
   $('pass').focus();
 }
@@ -89,10 +89,10 @@ $('gate').addEventListener('submit', async (e) => {
 
 /* ---------- Taking and giving back shifts ---------- */
 let timer = null;
-function toast(msg, undo) {
+function toast(msg, undo, seconds = 6) {
   const t = $('toast'); t.innerHTML = `<span>${esc(msg)}</span>`;
   if (undo) { const b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = () => { t.hidden = true; undo(); }; t.appendChild(b); }
-  t.hidden = false; clearTimeout(timer); timer = setTimeout(() => { t.hidden = true; }, 6000);
+  t.hidden = false; clearTimeout(timer); timer = setTimeout(() => { t.hidden = true; }, seconds * 1000);
 }
 async function send(key, name, action, { sawOpen = false, admin = false } = {}) {
   if (busy.has(key)) return null;
@@ -100,7 +100,7 @@ async function send(key, name, action, { sawOpen = false, admin = false } = {}) 
   const [day, shift] = key.split('|');
   try {
     const res = await api('/api/claim', { day, shift, name, action, sawOpen, admin });
-    if (res.status === 403 && admin) { busy.delete(key); leaveAdmin('Admin mode has ended. Nothing was changed. Turn it on again to keep editing.'); return null; }
+    if (res.status === 403 && admin) { busy.delete(key); leaveAdmin(ENDED); return null; }
     if (!res.ok) throw new Error(res.status);
     const out = await res.json();
     busy.delete(key); render(); take(out.data);
@@ -116,7 +116,7 @@ async function send(key, name, action, { sawOpen = false, admin = false } = {}) 
   }
 }
 async function tap(key) {
-  if (state.admin) { openEdit(key); return; }
+  if (state.editing) { openEdit(key); return; }
   const me = myName();
   if (!me) { toast('Type your last name at the top first.'); $('nm').focus(); return; }
   const names = state.claims[key] || [];
@@ -130,6 +130,17 @@ async function tap(key) {
   if (!out) return;
   if (out.result === 'taken') { toast(`${out.names.join(' and ')} just took ${label(key)}. Tap it again to add your name too.`); return; }
   toast(out.names.length ? `Added you to ${label(key)} with ${out.names.join(' and ')}.` : `${label(key)} is yours.`, () => send(key, me, 'remove'));
+}
+
+/* ---------- Admin: everyone sees Edit and Add from emails, and the admin password opens them ---------- */
+const ADMIN_ACTS = {
+  edit: { title: 'Edit shifts', run: () => { state.editing = true; state.tab = 'calendar'; render(); scrollTo(0, 0); } },
+  mail: { title: 'Add from emails', run: () => openMail() },
+};
+let wanted = null;
+function adminAct(act) {
+  if (state.admin) { ADMIN_ACTS[act].run(); return; }
+  wanted = act; $('admintitle').textContent = ADMIN_ACTS[act].title; $('adminmsg').textContent = ''; $('admindlg').showModal();
 }
 
 /* ---------- Admin: change anyone's shifts ---------- */
@@ -173,18 +184,96 @@ $('adminform').addEventListener('submit', async (e) => {
   const btn = $('adminform').querySelector('.btn:not(.quiet)'); btn.disabled = true; $('adminmsg').textContent = '';
   try {
     const res = await api('/api/login', { passcode: $('adminpass').value, admin: true });
-    if (res.ok) { $('admindlg').close(); state.admin = true; state.tab = 'calendar'; state.rev = null; render(); scrollTo(0, 0); refresh(); }
+    if (res.ok) { $('admindlg').close(); state.admin = true; state.rev = null; refresh(); ADMIN_ACTS[wanted].run(); }
     else $('adminmsg').textContent = res.status === 401 ? 'That isn’t the admin password.' : res.status === 429 ? 'Too many wrong tries. Wait 15 minutes and try again.'
       : res.status === 503 ? 'Admin is not set up yet: its password has not been set in Cloudflare.' : 'Something went wrong. Try again.';
   } catch { $('adminmsg').textContent = 'Can’t reach the calendar. Check your connection and try again.'; }
   btn.disabled = false;
 });
 $('admindlg').addEventListener('close', () => { $('adminpass').value = ''; });
-function leaveAdmin(msg) { state.admin = false; $('editdlg').close(); render(); toast(msg); }
+function leaveAdmin(msg) { state.admin = false; state.editing = false; $('editdlg').close(); $('maildlg').close(); render(); toast(msg); }
 async function adminOff() {
-  try { if ((await api('/api/admin-off', {})).ok) { leaveAdmin('Admin mode is off.'); return; } } catch (e) { if (e instanceof SignedOut) return; }
-  toast('Couldn’t turn admin mode off. Try again.');
+  try { if ((await api('/api/admin-off', {})).ok) { leaveAdmin('Locked. Editing needs the admin password again.'); return; } } catch (e) { if (e instanceof SignedOut) return; }
+  toast('Couldn’t lock editing. Try again.');
 }
+
+/* ---------- Admin: fill the calendar from pasted emails. The AI reads, the admin checks, then one tap adds it all. ---------- */
+const ENDED = 'The admin password is needed again. Nothing was changed.';
+const count = (n) => `${n} shift${n === 1 ? '' : 's'}`;
+let mail = null, reading = 0;
+function mailStep(checking) { $('mailform').hidden = checking; $('mailcheck').hidden = !checking; }
+function openMail() { mail = null; mailStep(false); $('mailmsg').textContent = ''; $('maildlg').showModal(); }
+$('mailform').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!$('mailtext').value.trim()) return;
+  const mine = ++reading, late = () => mine !== reading; // closing the box cancels the reading
+  $('mailread').disabled = true; $('mailmsg').textContent = 'Reading the emails. This can take up to a minute…';
+  let msg;
+  try {
+    const res = await api('/api/read-emails', { text: $('mailtext').value }, 120);
+    const out = await res.json().catch(() => ({}));
+    if (late()) return;
+    if (res.status === 403) { leaveAdmin(ENDED); return; }
+    if (res.ok && out.people.some((p) => SHIFTS.some((s) => p[s.id].length))) { mail = out; msg = ''; renderMail(); }
+    else msg = res.ok ? 'No shift requests found in that text.'
+      : out.error === 'too_long' ? 'That is too long to read at once. Paste part of the thread.'
+      : out.error === 'no_credits' ? 'The AI is out of credits. Add some in Cloudflare, on the AI Gateway page, then try again.'
+      : 'Couldn’t read those emails. Try again.';
+  } catch (err) {
+    if (err instanceof SignedOut || late()) return;
+    msg = 'Couldn’t read those emails. Check your connection and try again.';
+  }
+  $('mailread').disabled = false; $('mailmsg').textContent = msg;
+});
+function renderMail() {
+  const [y, m] = mail.month.split('-').map(Number), on = new Map(Object.entries(mail.claims).map(([k, names]) => [k, [...names]]));
+  let total = 0, fresh = 0;
+  const rows = mail.people.map((p) => {
+    let n = 0;
+    const lines = SHIFTS.filter((s) => p[s.id].length).map((s) => {
+      for (const d of p[s.id]) {
+        const k = `${mail.month}-${pad(d)}|${s.id}`, names = on.get(k) || []; n++;
+        if (!names.some((x) => same(x, p.name))) { fresh++; on.set(k, [...names, p.name]); }
+      }
+      return `<p class="days"><span>${s.name}</span><span>${p[s.id].join(', ')}</span></p>`;
+    });
+    total += n;
+    return `<li><b>${esc(p.name)}</b> ${n ? count(n) : 'no shifts'}${lines.join('')}${p.note ? `<p class="says">${esc(p.note)}</p>` : ''}</li>`;
+  });
+  const asked = (k) => mail.people.some((p) => p[k.split('|')[1]].includes(+k.slice(8, 10)));
+  const two = [...on].filter(([k, names]) => names.length > 1 && asked(k)).sort();
+  const flags = [];
+  if (mail.missed.length) flags.push(`<p><b>Check these emails yourself:</b> ${esc(mail.missed.join(', '))} wrote one, but nothing from it is in this list.</p>`);
+  if (two.length) flags.push(`<p><b>More than one name:</b> ${two.map(([k, names]) => `${esc(label(k))} (${esc(names.join(', '))})`).join('; ')}</p>`);
+  if (fresh < total) flags.push(`<p>${fresh ? `${total - fresh} of these ${total - fresh === 1 ? 'is' : 'are'} already on the calendar and will be skipped.` : 'All of these are already on the calendar.'}</p>`);
+  $('mailsum').textContent = `${MONTHS[m - 1]} ${y}: ${count(total)}`;
+  $('mailpeople').innerHTML = rows.join(''); $('mailflags').innerHTML = flags.join('');
+  $('mailaddmsg').textContent = ''; $('mailadd').textContent = `Add ${count(fresh)}`; $('mailadd').disabled = !fresh;
+  mailStep(true); $('maildlg').scrollTop = 0; $('mailsum').focus();
+}
+async function addMail() {
+  const { month, people: list } = mail; $('mailadd').disabled = true; $('mailaddmsg').textContent = '';
+  try {
+    const res = await api('/api/add-many', { month, people: list }, 30);
+    if (res.status === 403) { leaveAdmin(ENDED); return; }
+    if (!res.ok) throw new Error(res.status);
+    const { ids } = await res.json(), [y, m] = month.split('-').map(Number);
+    $('mailtext').value = ''; $('maildlg').close(); state.tab = 'calendar'; showMonth(y, m - 1);
+    toast(`Added ${count(ids.length)} to ${MONTHS[m - 1]}.`, () => undoMail(ids), 30);
+  } catch (e) {
+    if (e instanceof SignedOut) return;
+    $('mailadd').disabled = false; $('mailaddmsg').textContent = 'Couldn’t confirm that was saved. Try again. Nothing gets added twice.';
+  }
+}
+async function undoMail(ids) {
+  try {
+    const res = await api('/api/undo-many', { ids }, 30);
+    if (res.status === 403) { leaveAdmin(ENDED); return; }
+    if (!res.ok) throw new Error(res.status);
+    toast(`Took ${count(ids.length)} back off.`); load();
+  } catch (e) { if (!(e instanceof SignedOut)) toast('Couldn’t confirm that was undone.', () => undoMail(ids), 30); }
+}
+$('maildlg').addEventListener('close', () => { reading++; $('mailread').disabled = false; });
 
 /* ---------- Counting ---------- */
 function people() {
@@ -235,6 +324,31 @@ function renderCalendar() {
   if (focused) $('calendar').querySelector(`[data-key="${focused}"]`)?.focus({ preventScroll: true });
 }
 
+/* The whole month at a glance, beside the list on a wide screen. Tapping a day goes to it in the list. */
+function renderSide() {
+  const me = myName(), blank = new Date(state.year, state.month, 1).getDay(), mark = (cls, text) => `<span class="mark${cls}">${text}</span>`;
+  let h = DOW.map((d) => `<div class="dow">${d}</div>`).join('');
+  for (let i = 0; i < blank; i++) h += `<div class="day off"></div>`;
+  for (let d = 1; d <= daysIn(); d++) {
+    const dow = (blank + d - 1) % 7, open = [];
+    const marks = SHIFTS.map((s) => {
+      const who = state.claims[`${ym()}-${pad(d)}|${s.id}`]; if (!who) open.push(s.name);
+      return mark(!who ? ' open' : me && who.some((n) => same(n, me)) ? ' mine' : '', s.short);
+    });
+    h += `<button class="day${dow === 0 || dow === 6 ? ' off' : ''}" data-act="day" data-day="${d}" aria-label="${DOW[dow]} ${d}, ${open.length ? `open: ${open.join(', ')}` : 'all taken'}"><b>${d}</b><span class="marks">${marks.join('')}</span></button>`;
+  }
+  for (let i = blank + daysIn(); i % 7; i++) h += `<div class="day off"></div>`;
+  const focused = document.activeElement?.dataset?.day;
+  $('side').innerHTML = `<h2>${MONTHS[state.month]} at a glance</h2><div class="grid">${h}</div><p class="key"><span>${mark(' open', 'D1')}Open</span><span>${mark('', 'D1')}Taken</span>${me ? `<span>${mark(' mine', 'D1')}Yours</span>` : ''}</p>`;
+  if (focused) $('side').querySelector(`[data-day="${focused}"]`)?.focus({ preventScroll: true });
+}
+function goToDay(d) {
+  if (state.tab !== 'calendar') { state.tab = 'calendar'; render(); }
+  const row = $('calendar').querySelector(`[data-key="${ym()}-${pad(d)}|D"]`).closest('tr');
+  row.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  row.classList.remove('found'); void row.offsetWidth; row.classList.add('found');
+}
+
 function renderTotals() {
   const me = myName(), rows = people().map((p) => [p, totals(p)]);
   if (!rows.length) { $('totals').innerHTML = `<p class="note">Nobody has taken a shift in ${MONTHS[state.month]} yet.</p>`; return; }
@@ -268,10 +382,12 @@ function render() {
   $('monthname').textContent = `${MONTHS[state.month]} ${state.year}`;
   for (const b of document.querySelectorAll('[data-act="tab"]')) b.setAttribute('aria-pressed', b.dataset.id === state.tab);
   for (const id of ['calendar', 'totals', 'list']) $(id).hidden = state.tab !== id || !state.claims;
-  $('how').hidden = state.admin; $('adminbar').hidden = !state.admin; $('adminlink').hidden = state.admin;
+  for (const id of ['how', 'tools']) $(id).hidden = state.editing;
+  $('editbar').hidden = !state.editing; $('lock').hidden = !state.admin;
+  $('side').hidden = !state.claims;
   if (!state.claims) { $('tally').hidden = true; return; }
   $('names').innerHTML = state.people.map((p) => `<option value="${esc(p)}">`).join('');
-  renderTally(); renderCalendar(); renderTotals(); renderEdit();
+  renderTally(); renderCalendar(); renderSide(); renderTotals(); renderEdit();
   const text = listText(); if ($('out').value !== text) $('out').value = text;
   if ($('log').open) loadLog();
 }
@@ -293,20 +409,21 @@ async function loadLog() {
 }
 $('log').addEventListener('toggle', () => { if ($('log').open) loadLog(); });
 
-function move(by) {
-  const d = new Date(state.year, state.month + by, 1);
-  Object.assign(state, { year: d.getFullYear(), month: d.getMonth(), claims: null, rev: null });
-  render(); refresh();
-}
+function showMonth(year, month) { Object.assign(state, { year, month, claims: null, rev: null }); render(); refresh(); }
+function move(by) { const d = new Date(state.year, state.month + by, 1); showMonth(d.getFullYear(), d.getMonth()); }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   switch (b.dataset.act) {
     case 'prev': move(-1); return;
     case 'next': move(1); return;
+    case 'day': goToDay(+b.dataset.day); return;
     case 'tab': state.tab = b.dataset.id; render(); return;
     case 'slot': tap(b.dataset.key); return;
-    case 'adminon': $('adminmsg').textContent = ''; $('admindlg').showModal(); return;
+    case 'edit': case 'mail': adminAct(b.dataset.act); return;
+    case 'editdone': state.editing = false; render(); return;
     case 'adminoff': adminOff(); return;
+    case 'mailback': mailStep(false); return;
+    case 'mailadd': addMail(); return;
     case 'takeoff': takeOff(editing, state.claims[editing][+b.dataset.i]); return;
     case 'close': b.closest('dialog').close(); return;
     case 'copy': {
@@ -318,5 +435,5 @@ document.addEventListener('click', (e) => {
 
 const store = { get: () => { try { return localStorage.getItem(NAME_STORE) || ''; } catch { return ''; } }, set: (v) => { try { localStorage.setItem(NAME_STORE, v); } catch { /* private browsing */ } } };
 $('nm').value = store.get();
-$('nm').addEventListener('input', () => { store.set(myName()); if (state.claims) { renderTally(); renderCalendar(); renderTotals(); } });
+$('nm').addEventListener('input', () => { store.set(myName()); if (state.claims) { renderTally(); renderCalendar(); renderSide(); renderTotals(); } });
 render(); refresh();

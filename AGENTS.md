@@ -18,7 +18,8 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - People type their last name. You can add your name to a shift a colleague already has.
 - No points, no game, no scoreboard. Instead: hours, a D1/D2/E/N breakdown, and weekends.
 - It must output a list that can be copied.
-- The owner has an admin mode, with its own password, that can change anyone's shifts.
+- **Edit** (change anyone's shifts) and **Add from emails** are visible to everyone and ask for the admin password. The owner wants the password to guide people to the right features. Strict security is not the goal.
+- The admin can paste an email thread and have it fill the calendar. The owner ruled out GPT-OSS 120B for this. It uses Claude, through Cloudflare. A smaller Claude model was tried first and sometimes dropped a whole person, so do not move down to save money: a thread costs about two cents.
 - Open shifts are green so they stand out. Taken shifts are plain, and your own are blue.
 - Keep it to one simple screen. An early version with per-person colors, swap requests and warnings was rejected as far too complex.
 
@@ -29,7 +30,9 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - Each shift is worked by exactly one physician, so two names on a shift is flagged in the list.
 - The page opens on next month.
 - Totals are listed alphabetically, never ranked.
+- On screens 1160 px or wider, a month grid sits beside the list (`renderSide`): open, taken and yours for each day's four shifts. Tapping a day goes to it in the list. It never changes a shift. Phones and narrow windows do not show it.
 - No days-off markers and no warning when one person takes overlapping shifts.
+- Requests added from emails go on in the order the emails were sent. A shift two people asked for gets both names, and the admin sees the clash first.
 - Two spellings of a name count as two people. Capitals and extra spaces are ignored.
 
 ## How it works
@@ -41,5 +44,9 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - The page checks for changes every 10 seconds in use, every minute when idle, and never when hidden.
 - The sign-in cookie lasts 180 days and is signed with the password, so changing the password signs everyone out. Twenty wrong tries from one address in 15 minutes locks that address out for up to 15 minutes.
 - If `PASSCODE` is missing, the server refuses everyone.
-- Admin mode uses a second secret, `ADMIN_PASSCODE`, and a second cookie that lasts 30 days. It stays off if that secret is missing or the same as `PASSCODE`. In admin mode a tap on any shift opens a box to add or remove names, and "Recent changes" says the admin did it.
-- Without admin mode, people can still change a colleague's shifts by typing that colleague's name. There are no accounts, so the server cannot tell who is who.
+- Admin mode uses a second secret, `ADMIN_PASSCODE`, and a second cookie that lasts 30 days. It stays off if that secret is missing or the same as `PASSCODE`. Giving the password only unlocks the two buttons. While **Edit** is on, a tap on any shift opens a box to add or remove names, and "Recent changes" says the admin did it.
+- Without the admin password, people can still change a colleague's shifts by typing that colleague's name. There are no accounts, so the server cannot tell who is who.
+- Reading emails (`src/read-requests.js`) only looks. It returns a list, the admin checks it, and a separate request adds it. The answer is cleaned up before use: only real days in that month, each person and day once.
+- The page also compares the names on the emails' "From:" lines with the AI's list, without using the AI, and tells the admin about anyone missing.
+- The emails are not saved anywhere by this app, and the call asks Cloudflare not to log them (`collectLog: false`). Keep it that way.
+- `dev/fake-ai.js` runs the real server with a stand-in AI. It must stay out of `test/`, because `node --test` runs every file in there.

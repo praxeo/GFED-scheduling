@@ -11,6 +11,8 @@
     "bindings": [{ "name": "CALENDAR", "class_name": "Calendar" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Calendar"] }],
+  // Reads pasted request emails for the admin (src/read-requests.js). Costs AI Gateway credits, about two cents a thread.
+  "ai": { "binding": "AI" },
   "observability": { "enabled": true }
   // The shared password is a secret named PASSCODE, set in the Cloudflare dashboard. Never put it here.
 }
