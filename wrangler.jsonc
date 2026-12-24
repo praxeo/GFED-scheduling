@@ -19,6 +19,8 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Calendar"] }],
   // Reads pasted request emails for the admin (src/read-requests.js). Costs AI Gateway credits, about two cents a thread.
   "ai": { "binding": "AI" },
+  // Emails a summary of changes to the address in the secret NOTIFY_EMAIL. Without that secret, no email is sent.
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["calendar@gfedschedule.com"] }],
   "observability": { "enabled": true }
   // The shared password is a secret named PASSCODE, set in the Cloudflare dashboard. Never put it here.
 }

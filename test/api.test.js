@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { senders } from '../src/read-requests.js';
 import { rightAddress } from '../src/address.js';
+import { findClashes } from '../src/clashes.js';
 
 const PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, PASS = 'made-up-pass', ADMIN = 'made-up-admin';
 let server, dir, cookie, adminCookie;
@@ -23,7 +24,7 @@ const month = async (m) => (await call(`/api/month?m=${m}`)).json();
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'gfed-'));
-  server = spawn('npx', ['wrangler', 'dev', 'dev/fake-ai.js', '--local', '--port', PORT, '--persist-to', dir, '--var', `PASSCODE:${PASS}`, '--var', `ADMIN_PASSCODE:${ADMIN}`, '--show-interactive-dev-session=false'], { detached: true, stdio: 'ignore', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
+  server = spawn('npx', ['wrangler', 'dev', 'dev/fake-ai.js', '--local', '--port', PORT, '--persist-to', dir, '--var', `PASSCODE:${PASS}`, '--var', `ADMIN_PASSCODE:${ADMIN}`, '--var', 'NOTIFY_EMAIL:owner@example.com', '--show-interactive-dev-session=false'], { detached: true, stdio: 'ignore', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
   for (let i = 0; i < 120; i++) { try { await fetch(BASE); break; } catch { await new Promise((r) => setTimeout(r, 500)); } }
   const res = await call('/api/login', { body: { passcode: PASS } });
   assert.equal(res.status, 200);
@@ -218,6 +219,75 @@ test('admin changes are refused without the admin cookie, a forged one, or after
   assert.equal((await month('2027-05')).claims['2027-05-02|D'], undefined);
   const off = await call('/api/admin-off', { headers: { Cookie: adminCookie }, body: {} });
   assert.match(off.headers.getSetCookie().join(), /gfed_admin=; .*Max-Age=0/);
+});
+
+test('one person on overlapping or back-to-back shifts is flagged, and nothing else is', async () => {
+  const row = (day, shift, name = 'Vega') => ({ day, shift, name, key: name.toLowerCase() });
+  const pairs = (...rows) => findClashes(rows).map((c) => [c.first.slice(8), c.second.slice(8), c.overlap]);
+  assert.deepEqual(pairs(row('2027-04-01', 'D'), row('2027-04-01', 'D2'), row('2027-04-01', 'E'), row('2027-04-01', 'N')),
+    [['01|D', '01|D2', true], ['01|D', '01|E', false], ['01|D2', '01|E', true], ['01|D2', '01|N', false], ['01|E', '01|N', true]]);
+  assert.deepEqual(pairs(row('2027-04-01', 'N'), row('2027-04-02', 'D')), [['01|N', '02|D', false]]);
+  assert.deepEqual(pairs(row('2027-04-01', 'D'), row('2027-04-01', 'N')), [], 'four hours apart');
+  assert.deepEqual(pairs(row('2027-04-01', 'E'), row('2027-04-02', 'D')), [], 'four hours apart');
+  assert.deepEqual(pairs(row('2027-04-01', 'D'), row('2027-04-01', 'D2', 'Wu')), [], 'two people');
+
+  // Across the end of a month, seen from both months. Each still goes on.
+  await claim('add', '2027-10-31', 'N', 'Vega', true);
+  const out = await claim('add', '2027-11-01', 'D', 'vega', true);
+  assert.equal(out.result, 'added');
+  const clash = [{ name: 'Vega', first: '2027-10-31|N', second: '2027-11-01|D', overlap: false }];
+  assert.deepEqual(out.data.clashes, clash);
+  assert.deepEqual((await month('2027-10')).clashes, clash);
+  assert.deepEqual((await month('2027-12')).clashes, []);
+});
+
+test('one email covers a burst of changes and leaves out what was put back', async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const box = async () => (await call('/dev/mail')).json();
+  const settle = async () => { for (let i = 0; i < 60; i++) { const b = await box(); if (!b.waiting) return b.mail; await wait(250); } assert.fail('no email'); };
+  await settle();
+  await claim('add', '2028-03-01', 'D', 'Vega', true);
+  await claim('add', '2028-03-20', 'N', 'Wu', true);
+  let had = (await settle()).length;
+
+  await claim('add', '2028-03-01', 'D2', 'Vega', true); // overlaps
+  await claim('add', '2028-03-20', 'N', 'Vega', false); // second name
+  await claim('add', '2028-03-09', 'E', 'Vega', true); await claim('remove', '2028-03-09', 'E', 'Vega'); // changed their mind
+  await claim('remove', '2028-03-20', 'N', 'Wu'); await claim('add', '2028-03-20', 'N', 'Wu', false); // gave back, took again
+  await claim('remove', '2028-03-01', 'D', 'Vega'); await claim('restore', '2028-03-01', 'D', 'Vega'); // Undo
+  let mail = (await settle()).slice(had);
+  assert.equal(mail.length, 1);
+  assert.equal(mail[0].to, 'owner@example.com');
+  assert.equal(mail[0].from.email, 'calendar@gfedschedule.com');
+  assert.equal(mail[0].subject, 'Gardendale shifts: Vega +2 shifts');
+  assert.equal(mail[0].text, `Vega
+  Took: D2 Wed Mar 1, Night Mon Mar 20
+
+Worth a look
+  Vega: Day Wed Mar 1 and D2 Wed Mar 1 overlap
+  Night Mon Mar 20 has 2 names: Vega, Wu
+
+Calendar and list for the scheduler: https://gfedschedule.com`);
+
+  // Nothing left over once it is all undone, so no email.
+  had += 1;
+  await claim('add', '2028-03-10', 'D', 'Vega', true); await claim('remove', '2028-03-10', 'D', 'Vega');
+  assert.equal((await settle()).length, had);
+
+  // The admin's changes say so, and several people share one email.
+  await asAdmin({ action: 'remove', day: '2028-03-01', shift: 'D', name: 'Vega' });
+  await asAdmin({ action: 'add', day: '2028-03-02', shift: 'D', name: 'Bounce' }); // the first try to send this one fails
+  mail = (await settle()).slice(had);
+  assert.equal(mail.length, 2, 'tried again');
+  assert.equal(mail[1].subject, 'Gardendale shifts changed: Bounce, Vega');
+  assert.match(mail[1].text, /Bounce\n  Added by admin: Day Thu Mar 2\n\nVega\n  Removed by admin: Day Wed Mar 1\n/);
+
+  // Someone who never stops tapping can't hold the email back.
+  had = (await box()).mail.length;
+  for (let i = 1; i <= 7; i++) { await claim('add', `2028-04-${10 + i}`, 'D', 'Wu', true); await wait(800); }
+  assert.ok((await box()).mail.length > had);
+  const told = (await settle()).slice(had).flatMap((m) => m.text.match(/Apr \d+/g));
+  assert.deepEqual(told, [11, 12, 13, 14, 15, 16, 17].map((d) => `Apr ${d}`), 'each change is told once');
 });
 
 // Last, because it locks this address out.

@@ -4,7 +4,9 @@ import styleCss from '../public/style.css';
 import appJs from '../public/app.js';
 import faviconSvg from '../public/favicon.svg';
 import { MAX_TEXT, SHIFTS, cleanName, readRequests, tidyPeople } from './read-requests.js';
-import { rightAddress } from './address.js';
+import { HOME, rightAddress } from './address.js';
+import { findClashes } from './clashes.js';
+import { changeEmail } from './change-email.js';
 
 const COOKIE = 'gfed';
 const COOKIE_DAYS = 180;
@@ -13,6 +15,7 @@ const ADMIN_DAYS = 30;
 const MAX_WRONG = 20; // wrong passwords allowed per address in WINDOW (a hospital network can share one address)
 const WINDOW = 15 * 60 * 1000;
 const UNDO_WINDOW = 2 * 60 * 1000;
+const MAIL = { quiet: 15 * 60 * 1000, most: 60 * 60 * 1000, retry: 60 * 60 * 1000 }; // email once changes stop for `quiet`, or `most` after the first one
 
 const nameKey = (s) => s.toLowerCase();
 
@@ -21,6 +24,7 @@ export class Calendar extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    this.mail = MAIL;
     // A name taken off a shift is marked removed, not deleted. That gives the change log and lets Undo restore its place.
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS claims (
@@ -42,9 +46,55 @@ export class Calendar extends DurableObject {
   }
 
   rev() { return this.sql.exec(`SELECT v FROM meta WHERE k = 'rev'`).one().v; }
-  changed() { this.sql.exec(`UPDATE meta SET v = v + 1 WHERE k = 'rev'`); }
+  /** Call after saving any change, in the same step. Without NOTIFY_EMAIL, nobody is emailed. */
+  changed() {
+    this.sql.exec(`UPDATE meta SET v = v + 1 WHERE k = 'rev'`);
+    if (!this.env.NOTIFY_EMAIL) return;
+    const now = Date.now();
+    this.sql.exec(`INSERT OR IGNORE INTO meta VALUES ('mail_since', ?)`, now);
+    this.ctx.storage.setAlarm(Math.min(this.mailSince() + this.mail.most, now + this.mail.quiet));
+  }
+  /** When the first change nobody has been emailed about was made, or undefined. */
+  mailSince() { return this.sql.exec(`SELECT v FROM meta WHERE k = 'mail_since'`).toArray()[0]?.v; }
+
+  /** Sends the email about recent changes. What was changed and then put back is left out. */
+  async alarm() {
+    const since = this.mailSince(), to = this.env.NOTIFY_EMAIL;
+    if (since === undefined || !to) return;
+    const now = Date.now(), rev = this.rev(), mail = changeEmail(this.changesSince(since));
+    try {
+      if (mail) await this.env.EMAIL.send({ to, from: { email: `calendar@${HOME}`, name: 'Gardendale calendar' }, ...mail });
+    } catch (e) {
+      console.error('Change email failed:', e?.code || e?.message);
+      await this.ctx.storage.setAlarm(Date.now() + this.mail.retry); // still waiting, so the next try covers these changes too
+      return;
+    }
+    // Someone may have changed a shift while it was sending. That change has set its own alarm.
+    if (this.rev() === rev) this.sql.exec(`DELETE FROM meta WHERE k = 'mail_since'`);
+    else this.sql.exec(`UPDATE meta SET v = ? WHERE k = 'mail_since'`, now);
+  }
+  changesSince(since) {
+    const read = (where, by) => this.sql.exec(`SELECT day, shift, name, key, ${by} AS admin FROM claims WHERE ${where} ORDER BY day, id`, ...Array(where.split('?').length - 1).fill(since)).toArray();
+    const took = read('added_at >= ? AND removed_at IS NULL', 'added_by_admin'), gave = read('added_at < ? AND removed_at >= ?', 'removed_by_admin');
+    const id = (r) => `${r.day}|${r.shift}|${r.key}`, both = new Set(gave.map(id)); // gave it back, then took it again: no real change
+    for (const k of [...both]) if (!took.some((r) => id(r) === k)) both.delete(k);
+    const news = took.filter((r) => !both.has(id(r))), shared = {};
+    for (const r of news) { const names = this.namesOn(r.day, r.shift); if (names.length > 1) shared[`${r.day}|${r.shift}`] = names; }
+    const fresh = new Set(news.map(id)), months = [...new Set(news.map((r) => r.day.slice(0, 7)))];
+    const seen = new Set(), clashes = months.flatMap((m) => this.clashes(m)).filter((c) => {
+      const pair = `${c.name}|${c.first}|${c.second}`, key = nameKey(c.name);
+      return !seen.has(pair) && seen.add(pair) && (fresh.has(`${c.first}|${key}`) || fresh.has(`${c.second}|${key}`));
+    });
+    return { took: news, gave: gave.filter((r) => !both.has(id(r))), clashes, shared };
+  }
   namesOn(day, shift) {
     return this.sql.exec(`SELECT name FROM claims WHERE day = ? AND shift = ? AND removed_at IS NULL ORDER BY id`, day, shift).toArray().map((r) => r.name);
+  }
+
+  /** One person on overlapping or back-to-back shifts. Looks a day past each end, so a night into the 1st counts. */
+  clashes(month) {
+    const rows = this.sql.exec(`SELECT day, shift, name, key FROM claims WHERE day >= date(?, '-1 day') AND day <= date(?, '+1 month') AND removed_at IS NULL ORDER BY id`, `${month}-01`, `${month}-01`).toArray();
+    return findClashes(rows).filter((c) => c.first.startsWith(month) || c.second.startsWith(month));
   }
 
   /** The month's shifts, or null when nothing has changed since `knownRev`. */
@@ -56,7 +106,7 @@ export class Calendar extends DurableObject {
       (claims[`${r.day}|${r.shift}`] ??= []).push(r.name);
     }
     const people = this.sql.exec(`SELECT name, MIN(id) FROM claims WHERE removed_at IS NULL GROUP BY key`).toArray().map((r) => r.name);
-    return { month, rev, claims, people };
+    return { month, rev, claims, people, clashes: this.clashes(month) };
   }
 
   /** `sawOpen` is true when the person tapped a shift their screen showed as open. */
