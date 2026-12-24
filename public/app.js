@@ -15,7 +15,7 @@ const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 // People request ahead, so the page opens on next month.
 const start = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1);
-const state = { year: start.getFullYear(), month: start.getMonth(), tab: 'calendar', claims: null, people: [], rev: null, admin: false };
+const state = { year: start.getFullYear(), month: start.getMonth(), tab: 'calendar', claims: null, people: [], rev: null, admin: false, editing: false }; // admin: this device has given the admin password
 const busy = new Set();
 
 const ym = () => `${state.year}-${pad(state.month + 1)}`;
@@ -116,7 +116,7 @@ async function send(key, name, action, { sawOpen = false, admin = false } = {}) 
   }
 }
 async function tap(key) {
-  if (state.admin) { openEdit(key); return; }
+  if (state.editing) { openEdit(key); return; }
   const me = myName();
   if (!me) { toast('Type your last name at the top first.'); $('nm').focus(); return; }
   const names = state.claims[key] || [];
@@ -130,6 +130,17 @@ async function tap(key) {
   if (!out) return;
   if (out.result === 'taken') { toast(`${out.names.join(' and ')} just took ${label(key)}. Tap it again to add your name too.`); return; }
   toast(out.names.length ? `Added you to ${label(key)} with ${out.names.join(' and ')}.` : `${label(key)} is yours.`, () => send(key, me, 'remove'));
+}
+
+/* ---------- Admin: everyone sees Edit and Add from emails, and the admin password opens them ---------- */
+const ADMIN_ACTS = {
+  edit: { title: 'Edit shifts', run: () => { state.editing = true; state.tab = 'calendar'; render(); scrollTo(0, 0); } },
+  mail: { title: 'Add from emails', run: () => openMail() },
+};
+let wanted = null;
+function adminAct(act) {
+  if (state.admin) { ADMIN_ACTS[act].run(); return; }
+  wanted = act; $('admintitle').textContent = ADMIN_ACTS[act].title; $('adminmsg').textContent = ''; $('admindlg').showModal();
 }
 
 /* ---------- Admin: change anyone's shifts ---------- */
@@ -173,21 +184,21 @@ $('adminform').addEventListener('submit', async (e) => {
   const btn = $('adminform').querySelector('.btn:not(.quiet)'); btn.disabled = true; $('adminmsg').textContent = '';
   try {
     const res = await api('/api/login', { passcode: $('adminpass').value, admin: true });
-    if (res.ok) { $('admindlg').close(); state.admin = true; state.tab = 'calendar'; state.rev = null; render(); scrollTo(0, 0); refresh(); }
+    if (res.ok) { $('admindlg').close(); state.admin = true; state.rev = null; refresh(); ADMIN_ACTS[wanted].run(); }
     else $('adminmsg').textContent = res.status === 401 ? 'That isn’t the admin password.' : res.status === 429 ? 'Too many wrong tries. Wait 15 minutes and try again.'
       : res.status === 503 ? 'Admin is not set up yet: its password has not been set in Cloudflare.' : 'Something went wrong. Try again.';
   } catch { $('adminmsg').textContent = 'Can’t reach the calendar. Check your connection and try again.'; }
   btn.disabled = false;
 });
 $('admindlg').addEventListener('close', () => { $('adminpass').value = ''; });
-function leaveAdmin(msg) { state.admin = false; $('editdlg').close(); $('maildlg').close(); render(); toast(msg); }
+function leaveAdmin(msg) { state.admin = false; state.editing = false; $('editdlg').close(); $('maildlg').close(); render(); toast(msg); }
 async function adminOff() {
-  try { if ((await api('/api/admin-off', {})).ok) { leaveAdmin('Admin mode is off.'); return; } } catch (e) { if (e instanceof SignedOut) return; }
-  toast('Couldn’t turn admin mode off. Try again.');
+  try { if ((await api('/api/admin-off', {})).ok) { leaveAdmin('Locked. Editing needs the admin password again.'); return; } } catch (e) { if (e instanceof SignedOut) return; }
+  toast('Couldn’t lock editing. Try again.');
 }
 
 /* ---------- Admin: fill the calendar from pasted emails. The AI reads, the admin checks, then one tap adds it all. ---------- */
-const ENDED = 'Admin mode has ended. Nothing was changed. Turn it on again to keep editing.';
+const ENDED = 'The admin password is needed again. Nothing was changed.';
 const count = (n) => `${n} shift${n === 1 ? '' : 's'}`;
 let mail = null, reading = 0;
 function mailStep(checking) { $('mailform').hidden = checking; $('mailcheck').hidden = !checking; }
@@ -346,7 +357,8 @@ function render() {
   $('monthname').textContent = `${MONTHS[state.month]} ${state.year}`;
   for (const b of document.querySelectorAll('[data-act="tab"]')) b.setAttribute('aria-pressed', b.dataset.id === state.tab);
   for (const id of ['calendar', 'totals', 'list']) $(id).hidden = state.tab !== id || !state.claims;
-  $('how').hidden = state.admin; $('adminbar').hidden = !state.admin; $('adminlink').hidden = state.admin;
+  for (const id of ['how', 'tools']) $(id).hidden = state.editing;
+  $('editbar').hidden = !state.editing; $('lock').hidden = !state.admin;
   if (!state.claims) { $('tally').hidden = true; return; }
   $('names').innerHTML = state.people.map((p) => `<option value="${esc(p)}">`).join('');
   renderTally(); renderCalendar(); renderTotals(); renderEdit();
@@ -380,9 +392,9 @@ document.addEventListener('click', (e) => {
     case 'next': move(1); return;
     case 'tab': state.tab = b.dataset.id; render(); return;
     case 'slot': tap(b.dataset.key); return;
-    case 'adminon': $('adminmsg').textContent = ''; $('admindlg').showModal(); return;
+    case 'edit': case 'mail': adminAct(b.dataset.act); return;
+    case 'editdone': state.editing = false; render(); return;
     case 'adminoff': adminOff(); return;
-    case 'mail': openMail(); return;
     case 'mailback': mailStep(false); return;
     case 'mailadd': addMail(); return;
     case 'takeoff': takeOff(editing, state.claims[editing][+b.dataset.i]); return;

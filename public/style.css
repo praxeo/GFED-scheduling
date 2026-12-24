@@ -118,8 +118,11 @@ textarea { width: 100%; min-height: 440px; resize: vertical; background: var(--s
 .link { border: 0; background: none; padding: 0; color: var(--ink2); text-decoration: underline; cursor: pointer; }
 .foot { margin: 22px 0 0; font-size: .85rem; }
 .adminbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 0; padding: 8px 8px 8px 12px; border: 2px solid var(--me); border-radius: 10px; background: color-mix(in srgb, var(--me) 12%, var(--surface)); font-size: .92rem; }
-.adminbar .acts { display: flex; gap: 8px; flex: none; }
-@media (max-width: 520px) { .adminbar { flex-direction: column; align-items: stretch; padding: 10px; } .adminbar .btn { flex: 1; } }
+.top { display: grid; grid-template-columns: 1fr auto; column-gap: 16px; }
+.tools { display: flex; gap: 8px; margin: 0; }
+.how { grid-column: 1 / -1; }
+.top .tools { grid-column: 2; grid-row: 1; align-self: center; }
+@media (max-width: 620px) { .top { display: block; } .tools { margin-top: 10px; } .tools .btn { flex: 1; } }
 dialog { width: min(360px, calc(100vw - 24px)); padding: 16px; border: 1px solid var(--base); border-radius: 12px; background: var(--surface); color: var(--ink); }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
 dialog h2 { font-size: 1.15rem; margin: 0 0 12px; }
