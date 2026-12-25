@@ -27,9 +27,9 @@
     <datalist id="names"></datalist>
   </div>
   <p class="how" id="how">Tap Open to take a shift. Tap your own name to give it back.</p>
-  <p class="tools" id="tools"><button class="btn quiet" data-act="edit">Edit</button><button class="btn quiet" data-act="mail">Add from emails</button></p>
+  <p class="tools" id="tools"><button class="btn quiet" data-act="edit">Edit</button></p>
   </div>
-  <p class="adminbar" id="editbar" hidden><span><b>Editing.</b> Tap any shift to change who is on it.</span><button class="btn" data-act="editdone">Done</button></p>
+  <p class="adminbar" id="editbar" hidden><span><b>Editing.</b> Tap any shift to change who is on it.</span><span class="tools"><button class="btn quiet" data-act="mail">Add from emails</button><button class="btn" data-act="editdone">Done</button></span></p>
   <dl class="tally" id="tally" aria-label="Your totals this month" hidden></dl>
   <p class="status" id="status" role="status" hidden></p>
 
@@ -63,7 +63,7 @@
 </div>
 <dialog id="admindlg" aria-labelledby="admintitle">
   <form id="adminform">
-    <h2 id="admintitle"></h2>
+    <h2 id="admintitle">Edit shifts</h2>
     <label for="adminpass">Admin password</label>
     <input id="adminpass" type="password" autocomplete="off" required>
     <p class="msg" id="adminmsg" role="alert"></p>

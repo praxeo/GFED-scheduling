@@ -1,6 +1,15 @@
 // The real Worker with a stand-in AI that costs nothing: it answers with whatever was pasted, so a check writes the reply itself.
-import worker from '../src/worker.js';
-export { Calendar } from '../src/worker.js';
+// Emails about changes are kept in memory instead of sent, wait seconds instead of minutes, and can be read at /dev/mail.
+import worker, { Calendar as RealCalendar } from '../src/worker.js';
+
+export class Calendar extends RealCalendar {
+  constructor(ctx, env) {
+    const box = [];
+    super(ctx, { ...env, EMAIL: { async send(m) { box.push(m); if (m.text.includes('Bounce') && box.filter((x) => x.text.includes('Bounce')).length === 1) throw Object.assign(new Error('no'), { code: 'E_DELIVERY_FAILED' }); } } });
+    this.box = box; this.mail = { quiet: 1500, most: 4000, retry: 1000 };
+  }
+  outbox() { return { waiting: this.mailSince() !== undefined, mail: this.box }; }
+}
 
 let calls = 0;
 const AI = {
@@ -16,4 +25,9 @@ const AI = {
     return { type: 'message', stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: pasted.replace(/^slow /, '').replace(/^From:.*$/gm, '') }] };
   },
 };
-export default { fetch: (request, env, ctx) => worker.fetch(request, { ...env, AI }, ctx) };
+export default {
+  async fetch(request, env, ctx) {
+    if (new URL(request.url).pathname === '/dev/mail') return Response.json(await env.CALENDAR.get(env.CALENDAR.idFromName('gardendale')).outbox());
+    return worker.fetch(request, { ...env, AI }, ctx);
+  },
+};
