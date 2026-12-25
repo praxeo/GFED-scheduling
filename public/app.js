@@ -140,16 +140,9 @@ async function tap(key) {
   toast((out.names.length ? `Added you to ${label(key)} with ${out.names.join(' and ')}.` : `${label(key)} is yours.`) + watch, () => send(key, me, 'remove'), watch ? 12 : 6);
 }
 
-/* ---------- Admin: everyone sees Edit and Add from emails, and the admin password opens them ---------- */
-const ADMIN_ACTS = {
-  edit: { title: 'Edit shifts', run: () => { state.editing = true; state.tab = 'calendar'; render(); scrollTo(0, 0); } },
-  mail: { title: 'Add from emails', run: () => openMail() },
-};
-let wanted = null;
-function adminAct(act) {
-  if (state.admin) { ADMIN_ACTS[act].run(); return; }
-  wanted = act; $('admintitle').textContent = ADMIN_ACTS[act].title; $('adminmsg').textContent = ''; $('admindlg').showModal();
-}
+/* ---------- Admin: everyone sees Edit, and the admin password opens it. Add from emails is inside. ---------- */
+function startEditing() { state.editing = true; state.tab = 'calendar'; render(); scrollTo(0, 0); }
+function askAdmin() { $('adminmsg').textContent = ''; $('admindlg').showModal(); }
 
 /* ---------- Admin: change anyone's shifts ---------- */
 let editing = null;
@@ -193,7 +186,7 @@ $('adminform').addEventListener('submit', async (e) => {
   const btn = $('adminform').querySelector('.btn:not(.quiet)'); btn.disabled = true; $('adminmsg').textContent = '';
   try {
     const res = await api('/api/login', { passcode: $('adminpass').value, admin: true });
-    if (res.ok) { $('admindlg').close(); state.admin = true; state.rev = null; refresh(); ADMIN_ACTS[wanted].run(); }
+    if (res.ok) { $('admindlg').close(); state.admin = true; state.rev = null; refresh(); startEditing(); }
     else $('adminmsg').textContent = res.status === 401 ? 'That isn’t the admin password.' : res.status === 429 ? 'Too many wrong tries. Wait 15 minutes and try again.'
       : res.status === 503 ? 'Admin is not set up yet: its password has not been set in Cloudflare.' : 'Something went wrong. Try again.';
   } catch { $('adminmsg').textContent = 'Can’t reach the calendar. Check your connection and try again.'; }
@@ -304,8 +297,9 @@ const COLS = [['Shifts', (t) => t.shifts], ['Hours', (t) => t.hours], ...SHIFTS.
 
 /* ---------- Drawing the page ---------- */
 function renderTally() {
-  const me = myName(); $('tally').hidden = !me; if (!me) return;
-  const t = totals(me);
+  const me = myName(), t = me && totals(me);
+  document.body.classList.toggle('started', !!t && t.shifts > 0); // on a phone, their totals then take the place of the instructions
+  $('tally').hidden = !me; if (!me) return;
   $('tally').innerHTML = COLS.map(([name, get]) => `<div><dt>${name}</dt><dd>${get(t)}</dd></div>`).join('');
 }
 
@@ -323,7 +317,7 @@ function renderCalendar() {
     for (const s of SHIFTS) {
       const k = `${ym()}-${pad(d)}|${s.id}`, who = state.claims[k];
       const cls = !who ? '' : me && who.some((n) => same(n, me)) ? ' taken mine' : ' taken';
-      const inner = !who ? '<span>Open</span>' : who.map((n, i) => `<span class="${me && same(n, me) ? 'me' : ''}${i ? ' also' : ''}${fit(n)}">${i ? '+ ' : ''}${esc(n)}</span>`).join('');
+      const inner = !who ? '<span>Open</span>' : who.map((n, i) => `<span class="${me && same(n, me) ? 'me' : ''}${i ? ' also' : ''}${fit(n)}">${i ? '<i>+ </i>' : ''}${esc(n)}</span>`).join('');
       h += `<td><button class="slot${cls}" data-act="slot" data-key="${k}"${busy.has(k) ? ' aria-busy="true"' : ''} aria-label="${esc(label(k))}, ${who ? esc(who.join(' and ')) : 'open'}">${inner}</button></td>`;
     }
     h += '</tr>';
@@ -432,7 +426,8 @@ document.addEventListener('click', (e) => {
     case 'day': goToDay(+b.dataset.day); return;
     case 'tab': state.tab = b.dataset.id; render(); return;
     case 'slot': tap(b.dataset.key); return;
-    case 'edit': case 'mail': adminAct(b.dataset.act); return;
+    case 'edit': if (state.admin) startEditing(); else askAdmin(); return;
+    case 'mail': openMail(); return;
     case 'editdone': state.editing = false; render(); return;
     case 'adminoff': adminOff(); return;
     case 'mailback': mailStep(false); return;

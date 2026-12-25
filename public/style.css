@@ -2,14 +2,14 @@
   color-scheme: light;
   --plane: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
   --hair: #e7e7e7; --base: #c2c2c2; --weekend: #f4f4f4;
-  --taken: #ececec; --me: #257de0; --open: #17703f;
+  --taken: #ececec; --me: #257de0; --me-text: #1b64b8; --open: #17703f;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
     --plane: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
     --hair: #303030; --base: #474747; --weekend: #212121;
-    --taken: #2e2e2e; --me: #338ced; --open: #6fd39b;
+    --taken: #2e2e2e; --me: #338ced; --me-text: #7db8f7; --open: #6fd39b;
   }
 }
 * { box-sizing: border-box; }
@@ -84,18 +84,7 @@ tr.wk th, tr.wk td { border-top: 1px solid var(--base); }
 .slot.mine { border: 2px solid var(--me); background: color-mix(in srgb, var(--me) 18%, var(--surface)); }
 .slot .me { font-weight: 700; }
 .slot .also { font-size: .82rem; }
-@media (max-width: 520px) {
-  #calendar thead th { padding-left: 7px; padding-right: 0; }
-  thead th:first-child { width: 54px; }
-  tbody th { padding-left: 6px; font-size: .82rem; }
-  td { padding: 2px; }
-  .slot { padding: 3px 4px; font-size: .84rem; line-height: 1.2; }
-  .slot .also { font-size: .78rem; }
-  .slot .long { font-size: .7rem; letter-spacing: -.01em; }
-  .slot .longer { font-size: .61rem; letter-spacing: -.02em; }
-  .slot .me.longer { font-weight: 600; letter-spacing: -.04em; }
-}
-
+.slot i { font-style: normal; }
 .tally { display: grid; grid-template-columns: repeat(6, 1fr) 1.45fr; max-width: 520px; margin: 12px 0 0; padding: 8px 0; background: var(--surface); border: 1px solid var(--hair); border-radius: 10px; }
 .tally div { text-align: center; min-width: 0; }
 .tally div:nth-child(3), .tally div:nth-child(7) { border-left: 1px solid var(--hair); }
@@ -149,7 +138,6 @@ textarea { width: 100%; min-height: 440px; resize: vertical; background: var(--s
 .tools { display: flex; gap: 8px; margin: 0; }
 .how { grid-column: 1 / -1; }
 .top .tools { grid-column: 2; grid-row: 1; align-self: center; }
-@media (max-width: 620px) { .top { display: block; } .tools { margin-top: 10px; } .tools .btn { flex: 1; } }
 dialog { width: min(360px, calc(100vw - 24px)); padding: 16px; border: 1px solid var(--base); border-radius: 12px; background: var(--surface); color: var(--ink); }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
 dialog h2 { font-size: 1.15rem; margin: 0 0 12px; }
@@ -174,4 +162,50 @@ dialog .msg .link { color: inherit; font-weight: 700; }
 #mailaddmsg { min-height: 0; margin: 0 0 10px; }
 #mailaddmsg:empty { display: none; }
 .foot-bar { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 12px 16px 16px; background: var(--surface); border-top: 1px solid var(--hair); }
+
+/* Phones: get to the calendar sooner, use the full width, and keep boxes only where they mean something. */
+@media (max-width: 620px) {
+  .app { position: relative; padding-top: 14px; }
+  .top { display: block; }
+  .top .tools { position: absolute; top: 5px; right: 2px; }
+  .top .tools .btn { min-height: 40px; padding: 0 10px; border: 0; color: var(--me-text); }
+  .started .how { display: none; }
+  .tally { display: none; }
+  .started .tally { display: flex; justify-content: space-between; max-width: none; margin-top: 9px; padding: 0; border: 0; background: none; }
+  .tally div { display: flex; align-items: baseline; gap: 4px; }
+  .tally div:first-child { display: none; } /* the four shift counts already say it */
+  .tally div:nth-child(n) { border: 0; }
+  .tally dt { font-size: .84rem; }
+  .tally dd { font-size: .95rem; }
+
+  .adminbar { flex-wrap: wrap; padding: 10px 12px; }
+  .adminbar .tools { width: 100%; }
+  .adminbar .btn { flex: 1; min-height: 40px; }
+
+  .bar { margin: 12px 0 10px; gap: 6px; }
+  .month { flex: 1 0 100%; justify-content: space-between; }
+  .month h2 { font-size: 1.3rem; }
+  .nav { width: 44px; height: 40px; border: 0; background: none; font-size: 1.6rem; }
+  .seg { flex: 1; }
+  .seg button { flex: 1; min-height: 40px; padding: 0 8px; }
+
+  #calendar, #totals table { margin: 0 -12px; }
+  #totals table { width: calc(100% + 24px); }
+  table, thead th:first-child, thead th:last-child { border-left: 0; border-right: 0; border-radius: 0; }
+  #calendar thead th { padding: 6px 0 6px 8px; font-size: .92rem; }
+  #calendar thead th:first-child { width: 58px; }
+  #calendar tbody th { padding: 2px 0 2px 10px; font-size: .8rem; }
+  td { padding: 2px; }
+  .slot { min-height: 42px; padding: 3px 5px; border-color: transparent; font-size: .86rem; line-height: 1.2; }
+  .slot.taken { border-color: transparent; background: none; }
+  .slot.mine { padding: 2px 4px; border-color: var(--me); background: color-mix(in srgb, var(--me) 18%, var(--surface)); }
+  .slot .also { font-size: .8rem; }
+  .slot .long { font-size: .74rem; letter-spacing: -.01em; }
+  .slot .longer { font-size: .61rem; letter-spacing: -.02em; }
+  .slot .longer i { display: none; } /* no room for the plus */
+  .slot .me.longer { font-weight: 600; letter-spacing: -.04em; }
+  .totals th, .totals td { padding: 10px 4px; font-size: .9rem; }
+  .totals tbody th { padding-left: 12px; font-size: .9rem; }
+}
+@media (max-width: 340px) { #calendar thead th { font-size: .8rem; } }
 [hidden] { display: none !important; }

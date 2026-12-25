@@ -10,7 +10,7 @@ It is a Cloudflare Worker named `gfedschedule`. The shared password is a **Secre
 
 **To change the password**, edit `PASSCODE`. Everyone is signed out and needs the new one.
 
-**Edit** and **Add from emails** are on the page for everyone, but need the admin password. That is a second **Secret** named `ADMIN_PASSCODE`, and it must be different from `PASSCODE`. A device that has given it is not asked again for 30 days, unless someone uses the link at the bottom of the page. **Edit** lets you change who is on any shift.
+**Edit** is on the page for everyone, but needs the admin password. That is a second **Secret** named `ADMIN_PASSCODE`, and it must be different from `PASSCODE`. A device that has given it is not asked again for 30 days, unless someone uses the link at the bottom of the page. **Edit** lets you change who is on any shift, and shows the **Add from emails** button.
 
 For **Add from emails**, paste an email thread of shift requests, check what was found, and one tap puts it all on the calendar. A Claude model reads the emails through Cloudflare, paid from the account's **AI Gateway** credits (**Credits Available**, **Manage**, **Top-up credits**). It costs about two cents a thread. Without credits, only this button stops working.
 
