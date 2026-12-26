@@ -327,7 +327,7 @@ function renderCalendar() {
   if (focused) $('calendar').querySelector(`[data-key="${focused}"]`)?.focus({ preventScroll: true });
 }
 
-/* The whole month at a glance, beside the list on a wide screen. Tapping a day goes to it in the list. */
+/* The whole month at a glance, beside the list on a wide screen, with everyone's totals under it. Tapping a day goes to it in the list. */
 function renderSide() {
   const me = myName(), blank = new Date(state.year, state.month, 1).getDay(), mark = (cls, text) => `<span class="mark${cls}">${text}</span>`;
   let h = DOW.map((d) => `<div class="dow">${d}</div>`).join('');
@@ -342,7 +342,8 @@ function renderSide() {
   }
   for (let i = blank + daysIn(); i % 7; i++) h += `<div class="day off"></div>`;
   const focused = document.activeElement?.dataset?.day;
-  $('side').innerHTML = `<h2>${MONTHS[state.month]} at a glance</h2><div class="grid">${h}</div><p class="key"><span>${mark(' open', 'D1')}Open</span><span>${mark('', 'D1')}Taken</span>${me ? `<span>${mark(' mine', 'D1')}Yours</span>` : ''}</p>`;
+  $('side').innerHTML = `<h2>${MONTHS[state.month]} at a glance</h2><div class="grid">${h}</div><p class="key"><span>${mark(' open', 'D1')}Open</span><span>${mark('', 'D1')}Taken</span>${me ? `<span>${mark(' mine', 'D1')}Yours</span>` : ''}</p>${
+    state.tab === 'totals' ? '' : `<h2>${MONTHS[state.month]} totals</h2>${totalsTable()}`}`; // no need for them twice when the Totals tab is open
   if (focused) $('side').querySelector(`[data-day="${focused}"]`)?.focus({ preventScroll: true });
 }
 function goToDay(d) {
@@ -352,15 +353,16 @@ function goToDay(d) {
   row.classList.remove('found'); void row.offsetWidth; row.classList.add('found');
 }
 
-function renderTotals() {
+function totalsTable() {
   const me = myName(), rows = people().map((p) => [p, totals(p)]);
-  if (!rows.length) { $('totals').innerHTML = `<p class="note">Nobody has taken a shift in ${MONTHS[state.month]} yet.</p>`; return; }
+  if (!rows.length) return `<p class="note">Nobody has taken a shift in ${MONTHS[state.month]} yet.</p>`;
   const cls = (i) => (i === 2 || i === 6 ? 'n g' : 'n');
   const shared = Object.values(state.claims).some((names) => names.length > 1);
-  $('totals').innerHTML = `<table class="totals"><thead><tr><th scope="col">Name</th>${COLS.map(([n], i) => `<th scope="col" class="${cls(i)}">${n}</th>`).join('')}</tr></thead><tbody>${
+  return `<table class="totals"><thead><tr><th scope="col">Name</th>${COLS.map(([n], i) => `<th scope="col" class="${cls(i)}">${n}</th>`).join('')}</tr></thead><tbody>${
     rows.map(([p, t]) => `<tr class="${me && same(p, me) ? 'me' : ''}"><th scope="row">${esc(p)}</th>${COLS.map(([, get], i) => `<td class="${cls(i)}">${get(t)}</td>`).join('')}</tr>`).join('')
   }</tbody></table><p class="note">Weekend means shifts that start on Saturday or Sunday.${shared ? ' A shift with two names counts for both people.' : ''}</p>`;
 }
+function renderTotals() { $('totals').innerHTML = totalsTable(); }
 
 function listText() {
   const mon = MONTHS[state.month].slice(0, 3), keys = Object.keys(state.claims).sort();

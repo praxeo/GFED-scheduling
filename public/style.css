@@ -41,6 +41,7 @@ input { font-size: 16px; }
 .mark.mine { background: color-mix(in srgb, var(--me) 22%, var(--surface)); color: var(--ink); box-shadow: inset 0 0 0 2px var(--me); }
 .key { display: flex; gap: 14px; margin: 10px 2px 0; font-size: .82rem; color: var(--ink2); }
 .key .mark { display: inline-block; min-width: 24px; margin-right: 5px; }
+.side .key + h2 { margin-top: 20px; }
 @keyframes found { from { background: color-mix(in srgb, var(--me) 40%, var(--surface)); } }
 tr.found th, tr.found td { animation: found 1.8s ease-out; }
 
@@ -102,6 +103,8 @@ tr.wk th, tr.wk td { border-top: 1px solid var(--base); }
 .totals tbody th { color: var(--ink); font-size: .95rem; font-weight: 600; padding: 9px 6px 9px 12px; white-space: normal; overflow-wrap: anywhere; }
 .totals tbody tr + tr > * { border-top: 1px solid var(--hair); }
 .totals tr.me > * { background: color-mix(in srgb, var(--me) 14%, var(--surface)); }
+.side .totals th, .side .totals td { padding-top: 5px; padding-bottom: 5px; font-size: .88rem; }
+.side .totals thead th { font-size: .8rem; }
 .note { color: var(--ink2); font-size: .85rem; margin: 8px 0 0; }
 
 .listhead { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; color: var(--ink2); font-size: .9rem; }

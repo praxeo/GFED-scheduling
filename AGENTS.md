@@ -1,6 +1,6 @@
 # GFED schedule: project notes
 
-Updated 2026-12-24. `README.md` covers setup.
+Updated 2026-12-26. `README.md` covers setup.
 
 ## This repository is public
 
@@ -32,7 +32,7 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - Each shift is worked by exactly one physician, so two names on a shift is flagged in the list.
 - The page opens on the month people are requesting now, which the owner sets (`REQUESTING` in `public/app.js`). Once that month arrives, it opens on next month instead. The arrows reach any month.
 - Totals are listed alphabetically, never ranked.
-- On screens 1160 px or wider, a month grid sits beside the list (`renderSide`): open, taken and yours for each day's four shifts. Tapping a day goes to it in the list. It never changes a shift. Phones and narrow windows do not show it.
+- On screens 1160 px or wider, a month grid sits beside the list (`renderSide`): open, taken and yours for each day's four shifts. Tapping a day goes to it in the list. It never changes a shift. Everyone's totals sit under the grid, which the owner asked for. They are the same table as the Totals tab (`totalsTable`), and are left out there while that tab is open. Phones and narrow windows show neither.
 - On phones (620 px and narrower) the page is pared down: Edit is a text button beside the title, the instructions give way to one line of totals once the person has a shift that month, the calendar runs edge to edge, and only open shifts and your own have a box. The owner asked for an easier phone screen. The details are the builder's.
 - No days-off markers.
 - The list ends with anyone on overlapping or back-to-back shifts, and leaves that part out when there are none. A gap of four hours (Day then Night, or Evening then the next Day) is not flagged.
