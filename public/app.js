@@ -14,6 +14,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+const has = (names) => `${names.join(' and ')} ${names.length > 1 ? 'have' : 'has'}`;
 
 // The month people are requesting now, which the owner sets. Once it arrives, the page opens on next month instead.
 const REQUESTING = new Date(2027, 3, 1); // April 2027 (months count from 0)
@@ -100,12 +101,12 @@ function toast(msg, undo, seconds = undo ? 8 : 6) {
   t.hidden = false; clearTimeout(timer); timer = setTimeout(() => { t.hidden = true; }, seconds * 1000);
 }
 /** `id` is for Undo: it limits the change to the one claim being undone. */
-async function send(key, name, action, { sawOpen = false, admin = false, id } = {}) {
+async function send(key, name, action, { admin = false, id } = {}) {
   if (busy.has(key)) return null;
   busy.add(key); render();
   const [day, shift] = key.split('|');
   try {
-    const res = await api('/api/claim', { day, shift, name, action, sawOpen, admin, id });
+    const res = await api('/api/claim', { day, shift, name, action, admin, id });
     if (res.status === 403 && admin) { busy.delete(key); leaveAdmin(ENDED); return null; }
     if (!res.ok) throw new Error(res.status);
     const out = await res.json();
@@ -127,6 +128,8 @@ function headsUp(out, key, name, whose) {
   const part = (overlap, words) => { const l = hits.filter((c) => c.overlap === overlap).map((c) => label(c.first === key ? c.second : c.first)); return l.length ? [`${words} ${whose} ${l.join(' and ')}`] : []; };
   return hits.length ? ` Heads up: it ${[...part(true, 'overlaps'), ...part(false, 'is back to back with')].join(' and ')}.` : '';
 }
+/** Undo for a name that came off: only if that left the shift open. One from before the one-person rule may still have the other name on it. */
+const ifOpen = (out, key, undo) => (out.data.claims[key] ? null : undo);
 async function tap(key) {
   if (state.editing) { openEdit(key); return; }
   const me = myName();
@@ -135,22 +138,23 @@ async function tap(key) {
   if (names.some((n) => same(n, me))) {
     const out = await send(key, me, 'remove');
     if (out?.id === null) toast(`You were already off the ${shiftName(key)}.`);
-    else if (out) toast(`${shiftName(key)} released.`, () => undoRelease(key, me, out.id));
+    else if (out) toast(`${shiftName(key)} released.`, ifOpen(out, key, () => undoRelease(key, me, out.id)));
     return;
   }
-  const out = await send(key, me, 'add', { sawOpen: names.length === 0 });
+  if (names.length) { toast(`${has(names)} the ${shiftName(key)}. Each shift takes one person.`); return; }
+  const out = await send(key, me, 'add');
   if (!out) return;
-  if (out.result === 'taken') { toast(`${out.names.join(' and ')} just took the ${shiftName(key)}. Tap it again to add your name too.`); return; }
+  if (out.result === 'taken') { toast(`${out.names.join(' and ')} just took the ${shiftName(key)}.`); return; }
   if (out.id === null) { toast(`You already have the ${shiftName(key)}.`); return; }
   const watch = headsUp(out, key, me, 'your');
-  toast((out.names.length ? `Added you to the ${shiftName(key)} with ${out.names.join(' and ')}.` : `${shiftName(key)} is yours.`) + watch, () => undoClaim(key, me, out.id), watch ? 12 : 8);
+  toast(`${shiftName(key)} is yours.${watch}`, () => undoClaim(key, me, out.id), watch ? 12 : 8);
 }
 async function undoClaim(key, me, id) {
   if (await send(key, me, 'remove', { id })) toast(`Undone. You’re off the ${shiftName(key)}.`);
 }
 async function undoRelease(key, me, id) {
   const out = await send(key, me, 'restore', { id });
-  if (out) toast(out.result === 'taken' ? `${out.names.join(' and ')} took the ${shiftName(key)} before you hit Undo, so it wasn’t changed. Tap it to add your name too.`
+  if (out) toast(out.result === 'taken' ? `${out.names.join(' and ')} took the ${shiftName(key)} before you hit Undo, so it wasn’t changed.`
     : out.result === 'too_late' ? 'Too late to undo. Tap the shift to take it again.' : `Undone. The ${shiftName(key)} is yours again.`);
 }
 
@@ -167,6 +171,8 @@ function openEdit(key) {
 function renderEdit() {
   if (!editing || !state.claims) return;
   const names = state.claims[editing] || [], wait = busy.has(editing) ? ' disabled' : '';
+  $('editform').hidden = names.length > 0; $('editfull').hidden = !names.length;
+  $('editfull').textContent = `Each shift takes one person. To give it to someone else, remove ${names.join(' and ')} first.`;
   $('editnames').innerHTML = names.map((n, i) => `<li><span>${esc(n)}</span><button class="btn quiet" data-act="takeoff" data-i="${i}" aria-label="Remove ${esc(n)}"${wait}>Remove</button></li>`).join('') || '<li><span class="none">Open. Nobody is on this shift.</span></li>';
 }
 function editNote(msg, undo) {
@@ -178,21 +184,22 @@ async function takeOff(key, name) {
   const off = await send(key, name, 'remove', { admin: true });
   if (!off) return;
   if (off.id === null) { editNote(`${name} was already off this shift.`); return; }
-  editNote(`Removed ${name}.`, async () => {
+  editNote(`Removed ${name}.`, ifOpen(off, key, async () => {
     editNote('');
     const out = await send(key, name, 'restore', { admin: true, id: off.id });
-    if (out) editNote(out.result === 'taken' ? `${out.names.join(' and ')} took this shift in the meantime, so ${name} was not put back. Add the name again if you want both.`
+    if (out) editNote(out.result === 'taken' ? `${out.names.join(' and ')} took this shift in the meantime, so ${name} was not put back.`
       : out.result === 'too_late' ? 'Too late to undo. Add the name again.' : `Put ${name} back.`);
-  });
+  }));
 }
 $('editform').addEventListener('submit', async (e) => {
   e.preventDefault();
   const name = $('editname').value.trim().replace(/\s+/g, ' ');
   if (!name) { $('editname').focus(); return; }
-  if ((state.claims[editing] || []).some((n) => same(n, name))) { editNote(`${name} is already on this shift.`); return; }
   editNote('');
   const key = editing, out = await send(key, name, 'add', { admin: true });
-  if (out) { $('editname').value = ''; editNote(`Added ${name}.${headsUp(out, key, name, 'their')}`); }
+  if (!out) return;
+  if (out.result === 'taken') { editNote(`${out.names.join(' and ')} just took this shift, so ${name} was not added.`); return; }
+  $('editname').value = ''; editNote(out.id === null ? `${name} is already on this shift.` : `Added ${name}.${headsUp(out, key, name, 'their')}`);
 });
 $('editdlg').addEventListener('close', () => {
   const key = editing; editing = null;
@@ -245,40 +252,42 @@ $('mailform').addEventListener('submit', async (e) => {
   $('mailread').disabled = false; $('mailmsg').textContent = msg;
 });
 function renderMail() {
-  const [y, m] = mail.month.split('-').map(Number), on = new Map(Object.entries(mail.claims).map(([k, names]) => [k, [...names]]));
-  let total = 0, fresh = 0;
+  const [y, m] = mail.month.split('-').map(Number), asked = new Map(), lost = []; // asked: who gets each open shift. The server goes in the same order.
+  let total = 0, have = 0;
+  mail.out = new Set(); // the same requests, for `addMail` to know what the admin was already told
   const rows = mail.people.map((p) => {
     let n = 0;
     const lines = SHIFTS.filter((s) => p[s.id].length).map((s) => {
       for (const d of p[s.id]) {
-        const k = `${mail.month}-${pad(d)}|${s.id}`, names = on.get(k) || []; n++;
-        if (!names.some((x) => same(x, p.name))) { fresh++; on.set(k, [...names, p.name]); }
+        const k = `${mail.month}-${pad(d)}|${s.id}`, on = mail.claims[k], first = asked.get(k); n++;
+        if (on?.some((x) => same(x, p.name))) have++;
+        else if (on || first) { mail.out.add(`${k}|${p.name}`); lost.push(`${esc(p.name)}: ${esc(label(k))} (${esc(on ? has(on) + ' it' : first + ' asked first')})`); }
+        else asked.set(k, p.name);
       }
       return `<p class="days"><span>${s.name}</span><span>${p[s.id].join(', ')}</span></p>`;
     });
     total += n;
     return `<li><b>${esc(p.name)}</b> ${n ? count(n) : 'no shifts'}${lines.join('')}${p.note ? `<p class="says">${esc(p.note)}</p>` : ''}</li>`;
   });
-  const asked = (k) => mail.people.some((p) => p[k.split('|')[1]].includes(+k.slice(8, 10)));
-  const two = [...on].filter(([k, names]) => names.length > 1 && asked(k)).sort();
-  const flags = [];
+  const flags = [], fresh = asked.size;
   if (mail.missed.length) flags.push(`<p><b>Check these emails yourself:</b> ${esc(mail.missed.join(', '))} wrote one, but nothing from it is in this list.</p>`);
-  if (two.length) flags.push(`<p><b>More than one name:</b> ${two.map(([k, names]) => `${esc(label(k))} (${esc(names.join(', '))})`).join('; ')}</p>`);
-  if (fresh < total) flags.push(`<p>${fresh ? `${total - fresh} of these ${total - fresh === 1 ? 'is' : 'are'} already on the calendar and will be skipped.` : 'All of these are already on the calendar.'}</p>`);
+  if (lost.length) flags.push(`<p><b>Will not be added, because each shift takes one person:</b> ${lost.join('; ')}</p>`);
+  if (have) flags.push(`<p>${have < total ? `${have} of these ${have === 1 ? 'is' : 'are'} already on the calendar and will be skipped.` : 'All of these are already on the calendar.'}</p>`);
   $('mailsum').textContent = `${MONTHS[m - 1]} ${y}: ${count(total)}`;
   $('mailpeople').innerHTML = rows.join(''); $('mailflags').innerHTML = flags.join('');
   $('mailaddmsg').textContent = ''; $('mailadd').textContent = `Add ${count(fresh)}`; $('mailadd').disabled = !fresh;
   mailStep(true); $('maildlg').scrollTop = 0; $('mailsum').focus();
 }
 async function addMail() {
-  const { month, people: list } = mail; $('mailadd').disabled = true; $('mailaddmsg').textContent = '';
+  const { month, people: list, out } = mail; $('mailadd').disabled = true; $('mailaddmsg').textContent = '';
   try {
     const res = await api('/api/add-many', { month, people: list }, 30);
     if (res.status === 403) { leaveAdmin(ENDED); return; }
     if (!res.ok) throw new Error(res.status);
-    const { ids } = await res.json(), [y, m] = month.split('-').map(Number);
+    const { ids, taken } = await res.json(), [y, m] = month.split('-').map(Number);
+    const late = taken.filter((r) => !out.has(`${r.day}|${r.shift}|${r.name}`)); // taken by someone while the admin was checking the list
     $('mailtext').value = ''; $('maildlg').close(); state.tab = 'calendar'; showMonth(y, m - 1);
-    toast(`Added ${count(ids.length)} to ${MONTHS[m - 1]}.`, () => undoMail(ids), 30);
+    toast(`Added ${count(ids.length)} to ${MONTHS[m - 1]}.${late.length ? ` Left out, because someone else just took the shift: ${late.map((r) => `${r.name}: ${label(`${r.day}|${r.shift}`)}`).join('; ')}.` : ''}`, () => undoMail(ids), 30);
   } catch (e) {
     if (e instanceof SignedOut) return;
     $('mailadd').disabled = false; $('mailaddmsg').textContent = 'Couldn’t confirm that was saved. Try again. Nothing gets added twice.';

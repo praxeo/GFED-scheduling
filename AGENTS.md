@@ -15,7 +15,8 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - A custom web page on Cloudflare, behind one shared password. No accounts.
 - The name is `gfedschedule`.
 - Four shifts, every day of the year: Day (D1) 6a-4p, D2 10a-8p, Evening 4p-2a, Night 8p-6a.
-- People type their last name. You can add your name to a shift a colleague already has.
+- People type their last name.
+- One person per shift. Nobody can add a second name, and neither can the admin: whoever is on the shift has to come off first. The server enforces it (`add`, `addMany` and `restore` in `src/worker.js`). This replaced an earlier rule that let a colleague add a second name.
 - No points, no game, no scoreboard. Instead: hours, a D1/D2/E/N breakdown, and weekends.
 - It must output a list that can be copied and sent to the main scheduler. That is the main point: the scheduler asked for it.
 - The owner is emailed when shifts change.
@@ -33,8 +34,7 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 
 - Weekend counts shifts that start on Saturday or Sunday. Friday evening and night do not count. It counts shifts, not weekends, so the line under the name says "4 weekend shifts" (on a phone, "4 weekend").
 - The line under the name replaced a strip that also showed D1, D2 and E. Those are in Totals.
-- A shift with two names counts toward both people's totals.
-- Each shift is worked by exactly one physician, so two names on a shift is flagged in the list.
+- A shift that already had two names before the one-person rule keeps both until someone takes one off. Until then it counts toward both people's totals and is flagged in the list. Nothing on the live calendar was removed automatically.
 - The page opens on the month people are requesting now, which the owner sets (`REQUESTING` in `public/app.js`). Once that month arrives, it opens on next month instead. The arrows reach any month.
 - Totals are listed alphabetically, never ranked.
 - On screens 1160 px or wider, a month grid sits beside the list (`renderSide`): open, taken and yours for each day's four shifts. Tapping a day goes to it in the list. It never changes a shift. Phones and narrow windows do not show it.
@@ -42,7 +42,7 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - No days-off markers.
 - The list ends with anyone on overlapping or back-to-back shifts, and leaves that part out when there are none. A gap of four hours (Day then Night, or Evening then the next Day) is not flagged.
 - One email covers a burst of changes. It goes out 15 minutes after the last change, or an hour after the first. Anything changed and then put back is left out, and if nothing is left there is no email. The admin's own changes are included and say so.
-- Requests added from emails go on in the order the emails were sent. A shift two people asked for gets both names, and the admin sees the clash first.
+- Requests added from emails go on in the order the emails were sent. A shift two people asked for goes to whoever asked first. The admin sees who misses out before adding anything.
 - Two spellings of a name count as two people. Capitals and extra spaces are ignored.
 
 ## How it works
@@ -51,18 +51,18 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - `SHIFTS` in `public/app.js` holds each shift's start and length, and the times on the page come from it. `src/clashes.js` has the same numbers for the server. A test checks they agree.
 - `public/ics.js` writes the calendar file, in the browser. Its type must be exactly `text/calendar`: with a charset added, iPhones have refused it. The same shift and name always get the same UID, so adding a file twice should not double it. A file is a snapshot: a shift given back later stays in the person's own calendar.
 - `src/worker.js`: the server. One Durable Object holds the whole calendar in SQLite and handles one request at a time, so who was first is never ambiguous.
-- A tap on a shift the screen showed as open is refused if someone took it in the meantime, and the person is told who. A second tap adds their name.
-- A removed name is marked removed, not deleted. That feeds "Recent changes" and lets Undo restore the original place in line.
-- Undo names the one claim it is about (`id` in `/api/claim`), so it can't reverse a later change. Putting a name back is refused if anyone has signed up for that shift since, and the person is told who. A tap that changed nothing offers no Undo.
+- A tap on a shift the screen showed as open is refused if someone took it in the meantime, and the person is told who.
+- A removed name is marked removed, not deleted. That feeds "Recent changes" and lets Undo put it back.
+- Undo names the one claim it is about (`id` in `/api/claim`), so it can't reverse a later change. Putting a name back is refused if someone else has the shift, and the person is told who. A tap that changed nothing offers no Undo.
 - The page checks for changes every 10 seconds in use, every minute when idle, and never when hidden.
 - The calendar lives at gfedschedule.com, bought through Cloudflare Registrar and attached by `routes` in `wrangler.jsonc`. Its `workers.dev` address still works, with the same data, in case a work network blocks a new domain. `src/address.js` sends www and plain http to https://gfedschedule.com, because the sign-in cookie needs https.
 - The sign-in cookie lasts 180 days and is signed with the password, so changing the password signs everyone out. Twenty wrong tries from one address in 15 minutes locks that address out for up to 15 minutes.
 - If `PASSCODE` is missing, the server refuses everyone.
-- Admin mode uses a second secret, `ADMIN_PASSCODE`, and a second cookie that lasts 30 days. It stays off if that secret is missing or the same as `PASSCODE`. Giving the password only unlocks editing. While **Edit** is on, a tap on any shift opens a box to add or remove names, and "Recent changes" says the admin did it.
+- Admin mode uses a second secret, `ADMIN_PASSCODE`, and a second cookie that lasts 30 days. It stays off if that secret is missing or the same as `PASSCODE`. Giving the password only unlocks editing. While **Edit** is on, a tap on any shift opens a box to take the name off or, once it is open, put one on, and "Recent changes" says the admin did it.
 - Without the admin password, people can still change a colleague's shifts by typing that colleague's name. There are no accounts, so the server cannot tell who is who.
 - Reading emails (`src/read-requests.js`) only looks. It returns a list, the admin checks it, and a separate request adds it. The answer is cleaned up before use: only real days in that month, each person and day once.
 - The page also compares the names on the emails' "From:" lines with the AI's list, without using the AI, and tells the admin about anyone missing.
 - The emails are not saved anywhere by this app, and the call asks Cloudflare not to log them (`collectLog: false`). Keep it that way.
 - `src/clashes.js` finds overlapping and back-to-back shifts for the note, the list and the email. The server does it because a month's first and last days need the day next to them.
 - `src/change-email.js` writes the email. The calendar's Durable Object sends it from an alarm (`changed()` sets it, `alarm()` sends). The address is the secret `NOTIFY_EMAIL`, so it stays out of this repository. If sending fails, it tries again every hour with everything not yet told.
-- `dev/fake-ai.js` runs the real server with a stand-in AI, and keeps emails in memory (`/dev/mail`) instead of sending them. It must stay out of `test/`, because `node --test` runs every file in there.
+- `dev/fake-ai.js` runs the real server with a stand-in AI, and keeps emails in memory (`/dev/mail`) instead of sending them. `/dev/second-name` makes a shift with two names, to check the old ones. It must stay out of `test/`, because `node --test` runs every file in there.

@@ -26,7 +26,7 @@ export class Calendar extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.mail = MAIL;
-    // A name taken off a shift is marked removed, not deleted. That gives the change log and lets Undo restore its place.
+    // A name taken off a shift is marked removed, not deleted. That gives the change log and lets Undo put it back.
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS claims (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -78,15 +78,15 @@ export class Calendar extends DurableObject {
     const took = read('added_at >= ? AND removed_at IS NULL', 'added_by_admin'), gave = read('added_at < ? AND removed_at >= ?', 'removed_by_admin');
     const id = (r) => `${r.day}|${r.shift}|${r.key}`, both = new Set(gave.map(id)); // gave it back, then took it again: no real change
     for (const k of [...both]) if (!took.some((r) => id(r) === k)) both.delete(k);
-    const news = took.filter((r) => !both.has(id(r))), shared = {};
-    for (const r of news) { const names = this.namesOn(r.day, r.shift); if (names.length > 1) shared[`${r.day}|${r.shift}`] = names; }
+    const news = took.filter((r) => !both.has(id(r)));
     const fresh = new Set(news.map(id)), months = [...new Set(news.map((r) => r.day.slice(0, 7)))];
     const seen = new Set(), clashes = months.flatMap((m) => this.clashes(m)).filter((c) => {
       const pair = `${c.name}|${c.first}|${c.second}`, key = nameKey(c.name);
       return !seen.has(pair) && seen.add(pair) && (fresh.has(`${c.first}|${key}`) || fresh.has(`${c.second}|${key}`));
     });
-    return { took: news, gave: gave.filter((r) => !both.has(id(r))), clashes, shared };
+    return { took: news, gave: gave.filter((r) => !both.has(id(r))), clashes };
   }
+  /** Two names only on a shift from before each one took a single person. Those stay until someone takes a name off. */
   namesOn(day, shift) {
     return this.sql.exec(`SELECT name FROM claims WHERE day = ? AND shift = ? AND removed_at IS NULL ORDER BY id`, day, shift).toArray().map((r) => r.name);
   }
@@ -109,30 +109,30 @@ export class Calendar extends DurableObject {
     return { month, rev, claims, people, clashes: this.clashes(month) };
   }
 
-  /** `sawOpen` is true when the person tapped a shift their screen showed as open. `id` is what Undo needs, or null if they were already on it. */
-  add(day, shift, name, sawOpen, byAdmin = false) {
-    const names = this.namesOn(day, shift), now = Date.now();
-    let id = null;
-    if (!names.some((n) => nameKey(n) === nameKey(name))) {
-      if (sawOpen && names.length) return { result: 'taken', names };
-      id = this.put(day, shift, name, byAdmin, now);
-      this.changed(now);
-    }
-    return { result: 'added', names: names.filter((n) => nameKey(n) !== nameKey(name)), id };
+  /** One person per shift, for the admin too: whoever is on it has to come off first. `id` is what Undo needs, or null if they were already on it. */
+  add(day, shift, name, byAdmin = false) {
+    const names = this.namesOn(day, shift), others = names.filter((n) => nameKey(n) !== nameKey(name)), now = Date.now();
+    if (others.length < names.length) return { result: 'added', names: others, id: null };
+    if (names.length) return { result: 'taken', names };
+    const id = this.put(day, shift, name, byAdmin, now);
+    this.changed(now);
+    return { result: 'added', names: others, id };
   }
   put(day, shift, name, byAdmin, now) {
     return this.sql.exec(`INSERT INTO claims (day, shift, name, key, added_at, added_by_admin) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`, day, shift, name, nameKey(name), now, byAdmin ? 1 : 0).one().id;
   }
 
-  /** Admin: adds a whole month of requests at once and skips names already on a shift. Returns the new ids, which `undoMany` takes. */
+  /** Admin: adds a whole month of requests at once, in the order given. Returns the new ids, which `undoMany` takes, and the requests left out because someone else has the shift. */
   addMany(month, people) {
-    const ids = [], now = Date.now();
+    const ids = [], taken = [], now = Date.now();
     for (const p of people) for (const shift of SHIFTS) for (const d of p[shift]) {
       const day = `${month}-${String(d).padStart(2, '0')}`;
-      if (!this.namesOn(day, shift).some((n) => nameKey(n) === nameKey(p.name))) ids.push(this.put(day, shift, p.name, true, now));
+      const names = this.namesOn(day, shift);
+      if (!names.length) ids.push(this.put(day, shift, p.name, true, now));
+      else if (!names.some((n) => nameKey(n) === nameKey(p.name))) taken.push({ day, shift, name: p.name });
     }
     if (ids.length) this.changed(now);
-    return ids;
+    return { ids, taken };
   }
   undoMany(ids) {
     const now = Date.now();
@@ -147,14 +147,13 @@ export class Calendar extends DurableObject {
     return { result: 'removed', id: done?.id ?? null };
   }
 
-  /** Undo for `remove`: puts the name back in its original place in line, unless someone has signed up for the shift since. */
+  /** Undo for `remove`: puts the name back, unless someone else has the shift now. */
   restore(day, shift, name, id = null) {
-    const key = nameKey(name);
-    if (this.namesOn(day, shift).some((n) => nameKey(n) === key)) return { result: 'restored' };
-    const last = this.sql.exec(`SELECT id, removed_at FROM claims WHERE day = ? AND shift = ? AND key = ? AND removed_at > ? AND id = COALESCE(?, id) ORDER BY removed_at DESC, id DESC LIMIT 1`, day, shift, key, Date.now() - UNDO_WINDOW, id).toArray()[0];
+    const key = nameKey(name), names = this.namesOn(day, shift);
+    if (names.some((n) => nameKey(n) === key)) return { result: 'restored' };
+    if (names.length) return { result: 'taken', names };
+    const last = this.sql.exec(`SELECT id FROM claims WHERE day = ? AND shift = ? AND key = ? AND removed_at > ? AND id = COALESCE(?, id) ORDER BY removed_at DESC, id DESC LIMIT 1`, day, shift, key, Date.now() - UNDO_WINDOW, id).toArray()[0];
     if (!last) return { result: 'too_late' };
-    const since = this.sql.exec(`SELECT name FROM claims WHERE day = ? AND shift = ? AND removed_at IS NULL AND added_at >= ? ORDER BY id`, day, shift, last.removed_at).toArray();
-    if (since.length) return { result: 'taken', names: since.map((r) => r.name) };
     this.sql.exec(`UPDATE claims SET removed_at = NULL, removed_by_admin = 0 WHERE id = ?`, last.id);
     this.changed();
     return { result: 'restored' };
@@ -298,7 +297,7 @@ export default {
       const byAdmin = b.admin === true;
       if (byAdmin && !admin) return json({ error: 'not_admin' }, 403);
       let out;
-      if (b.action === 'add') out = await calendar.add(b.day, b.shift, name, b.sawOpen === true, byAdmin);
+      if (b.action === 'add') out = await calendar.add(b.day, b.shift, name, byAdmin);
       else if (b.action === 'remove') out = await calendar.remove(b.day, b.shift, name, byAdmin, id);
       else if (b.action === 'restore') out = await calendar.restore(b.day, b.shift, name, id);
       else return json({ error: 'bad_request' }, 400);
@@ -322,7 +321,7 @@ export default {
       if (!admin) return json({ error: 'not_admin' }, 403);
       const b = await readBody(request, 50000);
       if (!validMonth(b?.month)) return json({ error: 'bad_request' }, 400);
-      return json({ ids: await calendar.addMany(b.month, tidyPeople(b.people, b.month)) });
+      return json(await calendar.addMany(b.month, tidyPeople(b.people, b.month)));
     }
     if (route === 'POST /api/undo-many') {
       if (!admin) return json({ error: 'not_admin' }, 403);
