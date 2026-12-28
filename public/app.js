@@ -321,7 +321,20 @@ function totals(person) {
 }
 const COLS = [['Shifts', (t) => t.shifts], ['Hours', (t) => t.hours], ...SHIFTS.map((s) => [s.short, (t) => t.by[s.id]]), ['Weekend', (t) => t.weekend]];
 
+/** Dates as short text, with three or more in a row joined up: [1, 3, 4, 5] gives ['1', '3–5'] */
+function ranges(days) {
+  const runs = [];
+  for (const d of days) { const last = runs.at(-1); if (last && last[1] === d - 1) last[1] = d; else runs.push([d, d]); }
+  return runs.flatMap(([a, b]) => (b - a > 1 ? `${a}–${b}` : b > a ? [`${a}`, `${b}`] : `${a}`));
+}
+/** The month's shifts that nobody has taken: how many of how many, and the dates for each shift */
+function openShifts() {
+  const by = SHIFTS.map((s) => [s, Array.from({ length: daysIn() }, (_, i) => i + 1).filter((d) => !state.claims[`${ym()}-${pad(d)}|${s.id}`])]);
+  return { by, open: by.reduce((n, [, days]) => n + days.length, 0), of: daysIn() * SHIFTS.length };
+}
+
 /* ---------- Drawing the page ---------- */
+const heading = (s) => (s.id === 'D' ? 'Day (D1)' : s.name);
 /* One line about the person's month. On a phone it takes the place of the instructions, so nothing moves when it appears. */
 function renderMine() {
   const me = myName(), some = (n, what) => `<b>${n}</b>\u00a0${what}${n === 1 ? '' : 's'}`;
@@ -341,7 +354,7 @@ function fit(name) {
 }
 function renderCalendar() {
   const me = myName();
-  let h = `<table><thead><tr><th scope="col"></th>${SHIFTS.map((s) => `<th scope="col">${s.id === 'D' ? 'Day (D1)' : s.name}<small>${s.time}</small></th>`).join('')}</tr></thead><tbody>`;
+  let h = `<table><thead><tr><th scope="col"></th>${SHIFTS.map((s) => `<th scope="col">${heading(s)}<small>${s.time}</small></th>`).join('')}</tr></thead><tbody>`;
   for (let d = 1; d <= daysIn(); d++) {
     const dow = new Date(state.year, state.month, d).getDay();
     h += `<tr class="${dow === 0 || dow === 6 ? 'weekend' : ''}${dow === 0 && d > 1 ? ' wk' : ''}"><th scope="row">${DOW[dow]} <b>${d}</b></th>`;
@@ -358,7 +371,7 @@ function renderCalendar() {
   if (focused) $('calendar').querySelector(`[data-key="${focused}"]`)?.focus({ preventScroll: true });
 }
 
-/* The whole month at a glance, beside the list on a wide screen. Tapping a day goes to it in the list. */
+/* The whole month at a glance, beside the list on a wide screen, with everyone's totals and the open shifts under it. Tapping a day goes to it in the list. */
 function renderSide() {
   const me = myName(), blank = new Date(state.year, state.month, 1).getDay(), mark = (cls, text) => `<span class="mark${cls}">${text}</span>`;
   let h = DOW.map((d) => `<div class="dow">${d}</div>`).join('');
@@ -374,7 +387,8 @@ function renderSide() {
   }
   for (let i = blank + daysIn(); i % 7; i++) h += `<div class="day off"></div>`;
   const focused = document.activeElement?.dataset?.day;
-  $('side').innerHTML = `<h2>${MONTHS[state.month]} at a glance</h2><div class="grid">${h}</div><p class="key"><span>${mark(' open', 'D1')}Open</span><span>${mark('', 'D1')}Taken</span>${me ? `<span>${mark(' mine', 'D1')}My shifts</span>` : ''}</p>`;
+  $('side').innerHTML = `<h2>${MONTHS[state.month]} at a glance</h2><div class="grid">${h}</div><p class="key"><span>${mark(' open', 'D1')}Open</span><span>${mark('', 'D1')}Taken</span>${me ? `<span>${mark(' mine', 'D1')}My shifts</span>` : ''}</p>${
+    state.tab === 'totals' ? '' : `<h2>${MONTHS[state.month]} totals</h2>${totalsTable()}${openList()}`}`; // no need for them twice when the Totals tab is open
   if (focused) $('side').querySelector(`[data-day="${focused}"]`)?.focus({ preventScroll: true });
 }
 function goToDay(d) {
@@ -384,15 +398,22 @@ function goToDay(d) {
   row.classList.remove('found'); void row.offsetWidth; row.classList.add('found');
 }
 
-function renderTotals() {
+function totalsTable() {
   const me = myName(), rows = people().map((p) => [p, totals(p)]);
-  if (!rows.length) { $('totals').innerHTML = `<p class="note">Nobody has taken a shift in ${MONTHS[state.month]} yet.</p>`; return; }
+  if (!rows.length) return `<p class="note">Nobody has taken a shift in ${MONTHS[state.month]} yet.</p>`;
   const cls = (i) => (i === 2 || i === 6 ? 'n g' : 'n');
   const shared = Object.values(state.claims).some((names) => names.length > 1);
-  $('totals').innerHTML = `<table class="totals"><thead><tr><th scope="col">Name</th>${COLS.map(([n], i) => `<th scope="col" class="${cls(i)}">${n}</th>`).join('')}</tr></thead><tbody>${
+  return `<table class="totals"><thead><tr><th scope="col">Name</th>${COLS.map(([n], i) => `<th scope="col" class="${cls(i)}">${n}</th>`).join('')}</tr></thead><tbody>${
     rows.map(([p, t]) => `<tr class="${me && same(p, me) ? 'me' : ''}"><th scope="row">${esc(p)}${me && same(p, me) ? '<span class="sr"> (you)</span>' : ''}</th>${COLS.map(([, get], i) => `<td class="${cls(i)}">${get(t)}</td>`).join('')}</tr>`).join('')
   }</tbody></table><p class="note">Weekend means shifts that start on Saturday or Sunday.${shared ? ' A shift with two names counts for both people.' : ''}</p>`;
 }
+/* Runs with the totals, wherever they are shown */
+function openList() {
+  const { by, open, of } = openShifts();
+  return `<h3 class="openhead">Open shifts <span>${open} of ${of}</span></h3><dl class="openlist">${
+    by.map(([s, days]) => `<div><dt>${heading(s)}</dt><dd>${ranges(days).map((r) => `<span>${r}</span>`).join(', ') || '<i>None</i>'}</dd></div>`).join('')}</dl>`;
+}
+function renderTotals() { $('totals').innerHTML = totalsTable() + openList(); }
 
 function listText() {
   const mon = MONTHS[state.month].slice(0, 3), keys = Object.keys(state.claims).sort();
@@ -406,8 +427,9 @@ function listText() {
     }
     lines.push('');
   }
-  const total = daysIn() * SHIFTS.length;
-  lines.push(`Open for the pool: ${total - keys.length} of ${total} shifts`);
+  const { by, open, of } = openShifts();
+  lines.push(`Open for the pool: ${open} of ${of} shifts`);
+  if (open) for (const [s, days] of by) lines.push(`  ${s.name} (${s.time}): ${days.length ? `${mon} ${ranges(days).join(', ')}` : 'none'}`);
   const multi = keys.filter((k) => state.claims[k].length > 1);
   if (multi.length) { lines.push('', '* More than one name on this shift, in the order they signed up:'); for (const k of multi) lines.push(`  ${label(k)}: ${state.claims[k].join(', ')}`); }
   if (state.clashes.length) {

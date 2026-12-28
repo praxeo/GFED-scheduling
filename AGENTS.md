@@ -19,6 +19,7 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - One person per shift. Nobody can add a second name, and neither can the admin: whoever is on the shift has to come off first. The server enforces it (`add`, `addMany` and `restore` in `src/worker.js`). This replaced an earlier rule that let a colleague add a second name.
 - No points, no game, no scoreboard. Instead: hours, a D1/D2/E/N breakdown, and weekends.
 - It must output a list that can be copied and sent to the main scheduler. That is the main point: the scheduler asked for it.
+- The open shifts are listed wherever the totals are: under the month grid on a computer, and in the Totals tab.
 - The owner is emailed when shifts change.
 - Taking a shift that overlaps another of your own, or leaves less than 10 hours between the two, shows a note at the bottom of the screen for 12 seconds. It never blocks anything. The 10 hours is the owner's (`OFF` in `src/clashes.js`): it covers Evening then the next Day or D2, Night then D2 that morning, and Day then Night. Exactly 10 hours is fine.
 - **Edit** (change anyone's shifts) is visible to everyone and asks for the admin password. **Add from emails** shows only while editing. The owner wants the password to guide people to the right features. Strict security is not the goal.
@@ -37,7 +38,8 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - A shift that already had two names before the one-person rule keeps both until someone takes one off. Until then it counts toward both people's totals and is flagged in the list. Nothing on the live calendar was removed automatically.
 - The page opens on the month people are requesting now, which the owner sets (`REQUESTING` in `public/app.js`). Once that month arrives, it opens on next month instead. The arrows reach any month.
 - Totals are listed alphabetically, never ranked.
-- On screens 1160 px or wider, a month grid sits beside the list (`renderSide`): open, taken and yours for each day's four shifts. Tapping a day goes to it in the list. It never changes a shift. Phones and narrow windows do not show it.
+- Open shifts are listed by shift, not by day, so they take four lines however many there are. Three or more dates in a row are joined up (`ranges`). The list for the scheduler spells them out the same way.
+- On screens 1160 px or wider, a month grid sits beside the list (`renderSide`): open, taken and yours for each day's four shifts. Tapping a day goes to it in the list. It never changes a shift. Everyone's totals sit under the grid, which the owner asked for. They and the open shifts are the same as in the Totals tab (`totalsTable`, `openList`), and are left out there while that tab is open. Phones and narrow windows show neither.
 - On phones (620 px and narrower) the page is pared down: Edit is a text button beside the title, the instructions give way to the line of totals once a name is typed, Export is an icon, the calendar runs edge to edge, and only open shifts and your own have a box. The owner asked for an easier phone screen. The details are the builder's.
 - No days-off markers.
 - The list ends with anyone who has less than 10 hours between two shifts, and leaves that part out when there are none.
