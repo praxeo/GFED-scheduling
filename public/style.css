@@ -46,6 +46,7 @@ input { font-size: 16px; }
 .grid .working b { color: var(--mine-text); }
 .key { display: flex; gap: 14px; margin: 10px 2px 0; font-size: .82rem; color: var(--ink2); }
 .key .mark { display: inline-block; min-width: 24px; margin-right: 5px; }
+.side .key + h2 { margin-top: 20px; }
 @keyframes found { from { background: color-mix(in srgb, var(--me) 40%, var(--surface)); } }
 tr.found th, tr.found td { animation: found 1.8s ease-out; }
 
@@ -113,6 +114,8 @@ tr.wk th, tr.wk td { border-top: 1px solid var(--base); }
 .totals tbody tr.me > :first-child { box-shadow: inset 0 2px var(--mine-line), inset 0 -2px var(--mine-line), inset 2px 0 var(--mine-line); }
 .totals tbody tr.me > .g { border-left: 0; padding-left: 7px; } /* or the divider would cut the outline */
 .totals tbody tr.me > :last-child { box-shadow: inset 0 2px var(--mine-line), inset 0 -2px var(--mine-line), inset -2px 0 var(--mine-line); }
+.side .totals th, .side .totals td { padding-top: 5px; padding-bottom: 5px; font-size: .88rem; }
+.side .totals thead th { font-size: .8rem; }
 .note { color: var(--ink2); font-size: .85rem; margin: 8px 0 0; }
 
 .listhead { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; color: var(--ink2); font-size: .9rem; }
