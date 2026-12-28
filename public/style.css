@@ -91,11 +91,12 @@ tr.weekend th, tr.weekend td { background: var(--weekend); }
 tr.wk th, tr.wk td { border-top: 1px solid var(--base); }
 
 .slot {
-  display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 40px;
+  display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 32px;
   padding: 3px 8px; border-radius: 6px; border: 1px solid var(--open-line); background: var(--open-bg);
   cursor: pointer; text-align: left; font-size: .9rem; line-height: 1.25; font-weight: 600; color: var(--open-text);
 }
 .slot span { display: block; max-width: 100%; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .slot { min-height: 38px; } } /* fingers need more room than a mouse */
 .slot.taken { border-color: var(--taken-line); background: var(--taken-bg); color: var(--taken-text); font-weight: 400; }
 .slot.mine { padding: 2px 7px; border: 2px solid var(--mine-line); background: var(--mine-bg); }
 .slot .me { color: var(--mine-text); font-weight: 650; }
@@ -232,7 +233,7 @@ dialog .msg .link { color: inherit; font-weight: 700; }
   #calendar thead th:first-child { width: 58px; }
   #calendar tbody th { padding: 2px 0 2px 8px; font-size: .8rem; }
   td { padding: 2px; }
-  .slot { min-height: 42px; padding: 3px 5px; border-color: transparent; font-size: .86rem; line-height: 1.2; }
+  .slot { min-height: 38px; padding: 3px 5px; border-color: transparent; font-size: .86rem; line-height: 1.2; }
   .slot.taken { border-color: transparent; background: none; }
   .slot.mine { padding: 2px 4px; border-color: var(--mine-line); background: var(--mine-bg); }
   .slot .also { font-size: .8rem; }
