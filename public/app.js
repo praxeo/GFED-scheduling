@@ -94,11 +94,14 @@ $('gate').addEventListener('submit', async (e) => {
 });
 
 /* ---------- Taking and giving back shifts ---------- */
+const focusSlot = (key) => $('calendar').querySelector(`[data-key="${key}"]`)?.focus({ preventScroll: true });
 let timer = null;
 function toast(msg, undo, seconds = undo ? 8 : 6) {
-  const t = $('toast'); t.innerHTML = `<span>${esc(msg)}</span>`;
-  if (undo) { const b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = () => { t.hidden = true; undo(); }; t.appendChild(b); }
-  t.hidden = false; clearTimeout(timer); timer = setTimeout(() => { t.hidden = true; }, seconds * 1000);
+  const t = $('toast'), from = document.activeElement?.dataset?.key; t.innerHTML = `<span>${esc(msg)}</span>`;
+  if (undo) { const b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = () => { t.hidden = true; if (from) focusSlot(from); undo(); }; t.appendChild(b); }
+  t.hidden = false; clearTimeout(timer);
+  const done = () => { if (t.matches(':hover, :focus-within')) timer = setTimeout(done, 1000); else t.hidden = true; }; // never while someone is on it
+  timer = setTimeout(done, seconds * 1000);
 }
 /** `id` is for Undo: it limits the change to the one claim being undone. */
 async function send(key, name, action, { admin = false, id } = {}) {
@@ -203,7 +206,7 @@ $('editform').addEventListener('submit', async (e) => {
 });
 $('editdlg').addEventListener('close', () => {
   const key = editing; editing = null;
-  if (key) $('calendar').querySelector(`[data-key="${key}"]`)?.focus({ preventScroll: true });
+  if (key) focusSlot(key);
 });
 $('adminform').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -354,7 +357,7 @@ function fit(name) {
 }
 function renderCalendar() {
   const me = myName();
-  let h = `<table><thead><tr><th scope="col"></th>${SHIFTS.map((s) => `<th scope="col">${heading(s)}<small>${s.time}</small></th>`).join('')}</tr></thead><tbody>`;
+  let h = `<table><thead><tr><th scope="col"><span class="sr">Date</span></th>${SHIFTS.map((s) => `<th scope="col">${heading(s)}<small>${s.time}</small></th>`).join('')}</tr></thead><tbody>`;
   for (let d = 1; d <= daysIn(); d++) {
     const dow = new Date(state.year, state.month, d).getDay();
     h += `<tr class="${dow === 0 || dow === 6 ? 'weekend' : ''}${dow === 0 && d > 1 ? ' wk' : ''}"><th scope="row"><span>${DOW[dow]}</span> <b>${d}</b></th>`;
@@ -368,7 +371,7 @@ function renderCalendar() {
   }
   const focused = document.activeElement?.dataset?.key; // redrawing must not lose a keyboard user's place
   $('calendar').innerHTML = h + '</tbody></table>';
-  if (focused) $('calendar').querySelector(`[data-key="${focused}"]`)?.focus({ preventScroll: true });
+  if (focused) focusSlot(focused);
 }
 
 /* The whole month at a glance, beside the list on a wide screen, with everyone's totals and the open shifts under it. Tapping a day goes to it in the list. */
@@ -377,13 +380,13 @@ function renderSide() {
   let h = DOW.map((d) => `<div class="dow">${d}</div>`).join('');
   for (let i = 0; i < blank; i++) h += `<div class="day off"></div>`;
   for (let d = 1; d <= daysIn(); d++) {
-    const dow = (blank + d - 1) % 7, open = [], mine = [];
+    const dow = (blank + d - 1) % 7; let mine = false;
     const marks = SHIFTS.map((s) => {
-      const who = state.claims[`${ym()}-${pad(d)}|${s.id}`]; if (!who) open.push(s.name);
-      if (!me || !who?.some((n) => same(n, me))) return mark(who ? '' : ' open', s.short);
-      mine.push(s.name); return mark(' mine', s.short);
+      const who = state.claims[`${ym()}-${pad(d)}|${s.id}`], is = !who ? 'open' : me && who.some((n) => same(n, me)) ? 'yours' : 'taken'; // said aloud, since the colors can't be
+      if (is === 'yours') mine = true;
+      return mark({ open: ' open', yours: ' mine', taken: '' }[is], `${s.short}<span class="sr"> ${is}, </span>`);
     });
-    h += `<button class="day${dow === 0 || dow === 6 ? ' off' : ''}${mine.length ? ' working' : ''}" data-act="day" data-day="${d}" aria-label="${DOW[dow]} ${d}, ${mine.length ? `yours: ${mine.join(', ')}; ` : ''}${open.length ? `open: ${open.join(', ')}` : 'all taken'}"><b>${d}</b><span class="marks">${marks.join('')}</span></button>`;
+    h += `<button class="day${dow === 0 || dow === 6 ? ' off' : ''}${mine ? ' working' : ''}" data-act="day" data-day="${d}"><b><span class="sr">${DOW[dow]} </span>${d}<span class="sr">, </span></b><span class="marks">${marks.join('')}</span></button>`;
   }
   for (let i = blank + daysIn(); i % 7; i++) h += `<div class="day off"></div>`;
   const focused = document.activeElement?.dataset?.day;
