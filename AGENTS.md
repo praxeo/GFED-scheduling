@@ -26,7 +26,7 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - The admin can paste an email thread and have it fill the calendar. The owner ruled out GPT-OSS 120B for this. It uses Claude, through Cloudflare. A smaller Claude model was tried first and sometimes dropped a whole person, so do not move down to save money: a thread costs about two cents.
 - Open shifts are green so they stand out. Taken shifts are plain, and your own are blue: a soft blue fill, a stronger blue border and dark blue semibold text, in the list, the month grid and Totals alike. With no name typed, nothing is blue.
 - Once a name is typed, one line under it sums up their month (`renderMine`). It is a line, not a card or a dashboard.
-- **Export my shifts** makes a calendar file of that person's shifts for the month on screen. It has to say they are requests, not the final schedule.
+- **Export my shifts** makes a calendar file of that person's shifts for the month on screen. It has to say they are requests, not the final schedule. It is a one-time file, not a subscription: the owner was offered a link that updates itself and chose to leave it for now.
 - Taking or giving back a shift shows a message with **Undo** for 8 seconds. No "are you sure" boxes. Undo must never displace someone who took the shift in the meantime.
 - Not wanted: rest-period rules beyond the existing note, deadlines or countdowns, automatic scheduling, accounts, or a redesign.
 - It has to be accessible: aim for WCAG 2.1 level AA, which is what the ADA rule for state and local governments uses. Names stay left-aligned in their boxes, under their headings, as W3C advises for tables.
