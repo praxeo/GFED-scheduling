@@ -357,7 +357,7 @@ function renderCalendar() {
   let h = `<table><thead><tr><th scope="col"></th>${SHIFTS.map((s) => `<th scope="col">${heading(s)}<small>${s.time}</small></th>`).join('')}</tr></thead><tbody>`;
   for (let d = 1; d <= daysIn(); d++) {
     const dow = new Date(state.year, state.month, d).getDay();
-    h += `<tr class="${dow === 0 || dow === 6 ? 'weekend' : ''}${dow === 0 && d > 1 ? ' wk' : ''}"><th scope="row">${DOW[dow]} <b>${d}</b></th>`;
+    h += `<tr class="${dow === 0 || dow === 6 ? 'weekend' : ''}${dow === 0 && d > 1 ? ' wk' : ''}"><th scope="row"><span>${DOW[dow]}</span> <b>${d}</b></th>`;
     for (const s of SHIFTS) {
       const k = `${ym()}-${pad(d)}|${s.id}`, who = state.claims[k];
       const mine = !!who && !!me && who.some((n) => same(n, me)), cls = !who ? '' : mine ? ' taken mine' : ' taken';

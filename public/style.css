@@ -83,6 +83,9 @@ thead th:last-child { border-top-right-radius: 10px; }
 thead small { display: block; font-weight: 400; color: var(--ink2); font-size: .78rem; }
 tbody th { text-align: left; font-weight: 400; color: var(--ink2); padding: 3px 4px 3px 8px; white-space: nowrap; font-size: .88rem; }
 tbody th b { color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+/* Every weekday and every date gets the same width, so the dates line up down the column. */
+#calendar tbody th span { display: inline-block; width: 2.2em; }
+#calendar tbody th b { display: inline-block; min-width: 1.3em; text-align: right; }
 td { padding: 3px; }
 tr.weekend th, tr.weekend td { background: var(--weekend); }
 tr.wk th, tr.wk td { border-top: 1px solid var(--base); }
@@ -227,7 +230,7 @@ dialog .msg .link { color: inherit; font-weight: 700; }
   table, thead th:first-child, thead th:last-child { border-left: 0; border-right: 0; border-radius: 0; }
   #calendar thead th { padding: 6px 0 6px 8px; font-size: .92rem; }
   #calendar thead th:first-child { width: 58px; }
-  #calendar tbody th { padding: 2px 0 2px 10px; font-size: .8rem; }
+  #calendar tbody th { padding: 2px 0 2px 8px; font-size: .8rem; }
   td { padding: 2px; }
   .slot { min-height: 42px; padding: 3px 5px; border-color: transparent; font-size: .86rem; line-height: 1.2; }
   .slot.taken { border-color: transparent; background: none; }
