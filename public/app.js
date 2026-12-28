@@ -122,11 +122,11 @@ async function send(key, name, action, { admin = false, id } = {}) {
     return null;
   }
 }
-/** A note when a shift overlaps or runs straight into another one the same person has. They can still keep both. */
+/** A note when a shift overlaps another one the same person has, or leaves them less than 10 hours between the two. They can still keep both. */
 function headsUp(out, key, name, whose) {
-  const hits = out.data.clashes.filter((c) => same(c.name, name) && (c.first === key || c.second === key));
-  const part = (overlap, words) => { const l = hits.filter((c) => c.overlap === overlap).map((c) => label(c.first === key ? c.second : c.first)); return l.length ? [`${words} ${whose} ${l.join(' and ')}`] : []; };
-  return hits.length ? ` Heads up: it ${[...part(true, 'overlaps'), ...part(false, 'is back to back with')].join(' and ')}.` : '';
+  const hits = out.data.clashes.filter((c) => same(c.name, name) && (c.first === key || c.second === key)), other = (c) => `${whose} ${label(c.first === key ? c.second : c.first)}`;
+  const words = (c) => (c.gap < 0 ? 'overlaps' : !c.gap ? 'is back to back with' : c.first === key ? `ends only ${c.gap} hours before` : `starts only ${c.gap} hours after`);
+  return hits.length ? ` Heads up: it ${hits.map((c) => `${words(c)} ${other(c)}`).join(', and ')}.` : '';
 }
 /** Undo for a name that came off: only if that left the shift open. One from before the one-person rule may still have the other name on it. */
 const ifOpen = (out, key, undo) => (out.data.claims[key] ? null : undo);
@@ -411,8 +411,8 @@ function listText() {
   const multi = keys.filter((k) => state.claims[k].length > 1);
   if (multi.length) { lines.push('', '* More than one name on this shift, in the order they signed up:'); for (const k of multi) lines.push(`  ${label(k)}: ${state.claims[k].join(', ')}`); }
   if (state.clashes.length) {
-    lines.push('', 'Same person on overlapping or back-to-back shifts:');
-    for (const c of state.clashes) lines.push(`  ${c.name}: ${label(c.first)} and ${label(c.second)} (${c.overlap ? 'overlap' : 'back to back'})`);
+    lines.push('', 'Same person with less than 10 hours between shifts:');
+    for (const c of state.clashes) lines.push(`  ${c.name}: ${label(c.first)} and ${label(c.second)} (${c.gap < 0 ? 'overlap' : c.gap ? `${c.gap} hours between` : 'back to back'})`);
   }
   return lines.join('\n');
 }

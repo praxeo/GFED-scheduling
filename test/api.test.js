@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { senders } from '../src/read-requests.js';
 import { rightAddress } from '../src/address.js';
 import { findClashes } from '../src/clashes.js';
+import { changeEmail } from '../src/change-email.js';
 
 const PORT = 8799, BASE = `http://127.0.0.1:${PORT}`, PASS = 'made-up-pass', ADMIN = 'made-up-admin';
 let server, dir, cookie, adminCookie;
@@ -294,24 +295,32 @@ test('admin changes are refused without the admin cookie, a forged one, or after
   assert.match(off.headers.getSetCookie().join(), /gfed_admin=; .*Max-Age=0/);
 });
 
-test('one person on overlapping or back-to-back shifts is flagged, and nothing else is', async () => {
+test('one person with less than 10 hours between shifts is flagged, and nothing else is', async () => {
   const row = (day, shift, name = 'Vega') => ({ day, shift, name, key: name.toLowerCase() });
-  const pairs = (...rows) => findClashes(rows).map((c) => [c.first.slice(8), c.second.slice(8), c.overlap]);
-  assert.deepEqual(pairs(row('2027-04-01', 'D'), row('2027-04-01', 'D2'), row('2027-04-01', 'E'), row('2027-04-01', 'N')),
-    [['01|D', '01|D2', true], ['01|D', '01|E', false], ['01|D2', '01|E', true], ['01|D2', '01|N', false], ['01|E', '01|N', true]]);
-  assert.deepEqual(pairs(row('2027-04-01', 'N'), row('2027-04-02', 'D')), [['01|N', '02|D', false]]);
-  assert.deepEqual(pairs(row('2027-04-01', 'D'), row('2027-04-01', 'N')), [], 'four hours apart');
-  assert.deepEqual(pairs(row('2027-04-01', 'E'), row('2027-04-02', 'D')), [], 'four hours apart');
+  const pairs = (...rows) => findClashes(rows).map((c) => [c.first.slice(8), c.second.slice(8), c.gap]);
+  // Every way to follow one shift with another, and the hours off between them. Less than none is an overlap.
+  const same = { D: { D2: -6, E: 0, N: 4 }, D2: { E: -4, N: 0 }, E: { N: -6 }, N: {} }, next = { D: {}, D2: {}, E: { D: 4, D2: 8 }, N: { D: 0, D2: 4 } };
+  for (const a of Object.keys(same)) {
+    for (const b of ['D2', 'E', 'N'].slice(['D', 'D2', 'E', 'N'].indexOf(a))) assert.deepEqual(pairs(row('2027-04-01', a), row('2027-04-01', b)), [[`01|${a}`, `01|${b}`, same[a][b]]]);
+    for (const b of ['D', 'D2', 'E', 'N']) assert.deepEqual(pairs(row('2027-04-02', b), row('2027-04-01', a)), b in next[a] ? [[`01|${a}`, `02|${b}`, next[a][b]]] : [], `${a}, then ${b} the next day`);
+  }
+  assert.deepEqual(findClashes([row('2027-04-01', 'D'), row('2027-04-01', 'D2'), row('2027-04-01', 'E')]).map((c) => c.overlap), [true, false, true]);
   assert.deepEqual(pairs(row('2027-04-01', 'D'), row('2027-04-01', 'D2', 'Wu')), [], 'two people');
 
   // Across the end of a month, seen from both months. Each still goes on.
   await claim('add', '2027-10-31', 'N', 'Vega');
   const out = await claim('add', '2027-11-01', 'D', 'vega');
   assert.equal(out.result, 'added');
-  const clash = [{ name: 'Vega', first: '2027-10-31|N', second: '2027-11-01|D', overlap: false }];
+  const clash = [{ name: 'Vega', first: '2027-10-31|N', second: '2027-11-01|D', overlap: false, gap: 0 }];
   assert.deepEqual(out.data.clashes, clash);
   assert.deepEqual((await month('2027-10')).clashes, clash);
   assert.deepEqual((await month('2027-12')).clashes, []);
+});
+
+test('the email says how close together two shifts are', () => {
+  const pair = (first, second, gap) => ({ name: 'Vega', first, second, gap, overlap: gap < 0 });
+  const { text } = changeEmail({ took: [{ day: '2028-03-02', shift: 'D', name: 'Vega', key: 'vega' }], gave: [], clashes: [pair('2028-03-02|D', '2028-03-02|D2', -6), pair('2028-03-02|D', '2028-03-02|E', 0), pair('2028-03-01|E', '2028-03-02|D', 4)] });
+  assert.match(text, /Worth a look\n  Vega: Day Thu Mar 2 and D2 Thu Mar 2 overlap\n  Vega: Day Thu Mar 2 and Evening Thu Mar 2 are back to back\n  Vega: Evening Wed Mar 1 and Day Thu Mar 2 have only 4 hours between them\n/);
 });
 
 test('one email covers a burst of changes and leaves out what was put back', async () => {
