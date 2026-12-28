@@ -2,14 +2,18 @@
   color-scheme: light;
   --plane: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
   --hair: #e7e7e7; --base: #c2c2c2; --weekend: #f4f4f4;
-  --taken: #ececec; --me: #257de0; --me-text: #1b64b8; --open: #17703f;
+  --me: #257de0; --me-text: #1b64b8; --open: #17703f;
+  /* The three states a shift can be in */
+  --open-bg: color-mix(in srgb, var(--open) 11%, var(--surface)); --open-line: color-mix(in srgb, var(--open) 35%, var(--surface)); --open-text: var(--open);
+  --taken-bg: var(--surface); --taken-line: var(--hair); --taken-text: var(--ink);
+  --mine-bg: color-mix(in srgb, var(--me) 18%, var(--surface)); --mine-line: var(--me); --mine-text: #114a8f;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
     --plane: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
     --hair: #303030; --base: #474747; --weekend: #212121;
-    --taken: #2e2e2e; --me: #338ced; --me-text: #7db8f7; --open: #6fd39b;
+    --me: #338ced; --me-text: #7db8f7; --open: #6fd39b; --mine-text: #b5d6fb;
   }
 }
 * { box-sizing: border-box; }
@@ -37,8 +41,9 @@ input { font-size: 16px; }
 .grid b { display: block; margin: 0 0 3px 2px; font-size: .85rem; line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums; }
 .marks { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
 .mark { display: block; padding: 2px 0; border-radius: 4px; text-align: center; font-size: .7rem; line-height: 1.25; font-weight: 600; color: var(--ink2); }
-.mark.open { background: color-mix(in srgb, var(--open) 18%, var(--surface)); color: var(--open); }
-.mark.mine { background: color-mix(in srgb, var(--me) 22%, var(--surface)); color: var(--ink); box-shadow: inset 0 0 0 2px var(--me); }
+.mark.open { background: color-mix(in srgb, var(--open) 18%, var(--surface)); color: var(--open-text); }
+.mark.mine { background: var(--mine-bg); color: var(--mine-text); font-weight: 700; outline: 2px solid var(--mine-line); outline-offset: -2px; }
+.grid .working b { color: var(--mine-text); }
 .key { display: flex; gap: 14px; margin: 10px 2px 0; font-size: .82rem; color: var(--ink2); }
 .key .mark { display: inline-block; min-width: 24px; margin-right: 5px; }
 @keyframes found { from { background: color-mix(in srgb, var(--me) 40%, var(--surface)); } }
@@ -47,10 +52,10 @@ tr.found th, tr.found td { animation: found 1.8s ease-out; }
 h1 { font-size: 1rem; font-weight: 600; margin: 0 0 10px; }
 .name { display: flex; align-items: center; gap: 8px; }
 .name label { white-space: nowrap; font-weight: 600; }
-.name input {
-  flex: 1; min-width: 0; max-width: 18em; padding: 9px 11px;
-  border: 1px solid var(--base); border-radius: 8px; background: var(--surface);
-}
+.field { position: relative; flex: 1; min-width: 0; max-width: 18em; font-size: 16px; }
+.name input { width: 100%; padding: 9px 11px; border: 1px solid var(--base); border-radius: 8px; background: var(--surface); }
+.named .name input { padding-right: 42px; }
+.clear { position: absolute; top: 0; right: 0; bottom: 0; width: 42px; padding: 0; border: 0; background: none; color: var(--ink2); font-size: 1.35rem; line-height: 1; cursor: pointer; }
 .how { color: var(--ink2); font-size: .88rem; margin: 6px 0 0; }
 
 .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 18px 0 10px; }
@@ -75,21 +80,24 @@ tr.wk th, tr.wk td { border-top: 1px solid var(--base); }
 
 .slot {
   display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 40px;
-  padding: 3px 8px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--open) 35%, var(--surface));
-  background: color-mix(in srgb, var(--open) 11%, var(--surface));
-  cursor: pointer; text-align: left; font-size: .9rem; line-height: 1.25; font-weight: 600; color: var(--open);
+  padding: 3px 8px; border-radius: 6px; border: 1px solid var(--open-line); background: var(--open-bg);
+  cursor: pointer; text-align: left; font-size: .9rem; line-height: 1.25; font-weight: 600; color: var(--open-text);
 }
 .slot span { display: block; max-width: 100%; overflow-wrap: anywhere; }
-.slot.taken { border-color: var(--hair); background: var(--surface); color: var(--ink); font-weight: 400; }
-.slot.mine { border: 2px solid var(--me); background: color-mix(in srgb, var(--me) 18%, var(--surface)); }
-.slot .me { font-weight: 700; }
+.slot.taken { border-color: var(--taken-line); background: var(--taken-bg); color: var(--taken-text); font-weight: 400; }
+.slot.mine { padding: 2px 7px; border: 2px solid var(--mine-line); background: var(--mine-bg); }
+.slot .me { color: var(--mine-text); font-weight: 650; }
 .slot .also { font-size: .82rem; }
 .slot i { font-style: normal; }
-.tally { display: grid; grid-template-columns: repeat(6, 1fr) 1.45fr; max-width: 520px; margin: 12px 0 0; padding: 8px 0; background: var(--surface); border: 1px solid var(--hair); border-radius: 10px; }
-.tally div { text-align: center; min-width: 0; }
-.tally div:nth-child(3), .tally div:nth-child(7) { border-left: 1px solid var(--hair); }
-.tally dt { color: var(--ink2); font-size: .76rem; }
-.tally dd { margin: 0; font-size: 1.15rem; font-weight: 650; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.mysum { display: flex; align-items: center; justify-content: space-between; gap: 4px 14px; margin: 10px 0 0; }
+.mysum p { margin: 0; color: var(--ink2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.mysum b { color: var(--ink); font-weight: 650; }
+.mysum .who { color: var(--mine-text); }
+.mysum .hint { display: none; }
+.mysum.loading { visibility: hidden; }
+.export { display: inline-flex; align-items: center; gap: 6px; flex: none; margin: -6px 0; padding: 6px 0; border: 0; background: none; color: var(--me-text); font-size: .88rem; cursor: pointer; }
+.export:hover span { text-decoration: underline; }
+.export svg { flex: none; }
 
 .totals { table-layout: auto; }
 .totals thead th { position: static; }
@@ -101,7 +109,10 @@ tr.wk th, tr.wk td { border-top: 1px solid var(--base); }
 .totals tr > :last-child { padding-right: 12px; }
 .totals tbody th { color: var(--ink); font-size: .95rem; font-weight: 600; padding: 9px 6px 9px 12px; white-space: normal; overflow-wrap: anywhere; }
 .totals tbody tr + tr > * { border-top: 1px solid var(--hair); }
-.totals tr.me > * { background: color-mix(in srgb, var(--me) 14%, var(--surface)); }
+.totals tbody tr.me > * { background: var(--mine-bg); color: var(--mine-text); font-weight: 650; box-shadow: inset 0 2px var(--mine-line), inset 0 -2px var(--mine-line); }
+.totals tbody tr.me > :first-child { box-shadow: inset 0 2px var(--mine-line), inset 0 -2px var(--mine-line), inset 2px 0 var(--mine-line); }
+.totals tbody tr.me > .g { border-left: 0; padding-left: 7px; } /* or the divider would cut the outline */
+.totals tbody tr.me > :last-child { box-shadow: inset 0 2px var(--mine-line), inset 0 -2px var(--mine-line), inset -2px 0 var(--mine-line); }
 .note { color: var(--ink2); font-size: .85rem; margin: 8px 0 0; }
 
 .listhead { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; color: var(--ink2); font-size: .9rem; }
@@ -113,7 +124,7 @@ textarea { width: 100%; min-height: 440px; resize: vertical; background: var(--s
   background: var(--ink); color: var(--surface); border-radius: 10px; padding: 10px 14px;
   display: flex; gap: 12px; align-items: center; font-size: .92rem; z-index: 50;
 }
-.toast button { border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; padding: 0; }
+.toast button { flex: none; margin: -10px -14px -10px 0; padding: 12px 14px; border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 .slot[aria-busy="true"] { opacity: .5; }
 
 .status { margin: 14px 0 0; padding: 9px 12px; border: 1px solid var(--base); border-radius: 8px; background: var(--surface); font-size: .92rem; }
@@ -150,6 +161,7 @@ dialog .msg .link { color: inherit; font-weight: 700; }
 #editnames li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--hair); }
 #editnames span { min-width: 0; overflow-wrap: anywhere; }
 #editnames .none { color: var(--ink2); padding: 8px 0; }
+#editdlg .note { margin: -8px 0 0; }
 #maildlg { width: min(560px, calc(100vw - 24px)); }
 #maildlg textarea { min-height: 220px; max-height: 50vh; }
 #maildlg .note { margin: -6px 0 10px; }
@@ -169,14 +181,13 @@ dialog .msg .link { color: inherit; font-weight: 700; }
   .top { display: block; }
   .top .tools { position: absolute; top: 5px; right: 2px; }
   .top .tools .btn { min-height: 40px; padding: 0 10px; border: 0; color: var(--me-text); }
-  .started .how { display: none; }
-  .tally { display: none; }
-  .started .tally { display: flex; justify-content: space-between; max-width: none; margin-top: 9px; padding: 0; border: 0; background: none; }
-  .tally div { display: flex; align-items: baseline; gap: 4px; }
-  .tally div:first-child { display: none; } /* the four shift counts already say it */
-  .tally div:nth-child(n) { border: 0; }
-  .tally dt { font-size: .84rem; }
-  .tally dd { font-size: .95rem; }
+  .named .how { display: none; }
+  .mysum { min-height: 20px; margin-top: 6px; gap: 0; }
+  .mysum p { font-size: .84rem; }
+  .mysum .long { display: none; } /* one line for most names */
+  .mysum .hint { display: inline; }
+  .export { justify-content: center; width: 44px; height: 44px; margin: -12px -10px -12px 0; padding: 0; }
+  .export span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   .adminbar { flex-wrap: wrap; padding: 10px 12px; }
   .adminbar .tools { width: 100%; }
@@ -198,7 +209,7 @@ dialog .msg .link { color: inherit; font-weight: 700; }
   td { padding: 2px; }
   .slot { min-height: 42px; padding: 3px 5px; border-color: transparent; font-size: .86rem; line-height: 1.2; }
   .slot.taken { border-color: transparent; background: none; }
-  .slot.mine { padding: 2px 4px; border-color: var(--me); background: color-mix(in srgb, var(--me) 18%, var(--surface)); }
+  .slot.mine { padding: 2px 4px; border-color: var(--mine-line); background: var(--mine-bg); }
   .slot .also { font-size: .8rem; }
   .slot .long { font-size: .74rem; letter-spacing: -.01em; }
   .slot .longer { font-size: .61rem; letter-spacing: -.02em; }
@@ -208,4 +219,5 @@ dialog .msg .link { color: inherit; font-weight: 700; }
   .totals tbody th { padding-left: 12px; font-size: .9rem; }
 }
 @media (max-width: 340px) { #calendar thead th { font-size: .8rem; } }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 [hidden] { display: none !important; }

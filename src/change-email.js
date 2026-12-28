@@ -10,9 +10,9 @@ const labelKey = (id) => label(...id.split('|'));
 
 /**
  * One plain email that says what changed, or null if nothing did.
- * `took` and `gave` are rows of { day, shift, name, key, admin }. `shared` maps 'day|shift' to its names when there is more than one.
+ * `took` and `gave` are rows of { day, shift, name, key, admin }.
  */
-export function changeEmail({ took, gave, clashes, shared }) {
+export function changeEmail({ took, gave, clashes }) {
   if (!took.length && !gave.length) return null;
   const people = new Map();
   for (const [did, rows] of [['took', took], ['gave', gave]]) {
@@ -33,10 +33,7 @@ export function changeEmail({ took, gave, clashes, shared }) {
     lines.push('');
   }
 
-  const watch = [
-    ...clashes.map((c) => `  ${c.name}: ${labelKey(c.first)} and ${labelKey(c.second)} ${c.overlap ? 'overlap' : 'are back to back'}`),
-    ...Object.entries(shared).map(([id, names]) => `  ${labelKey(id)} has ${names.length} names: ${names.join(', ')}`),
-  ];
+  const watch = clashes.map((c) => `  ${c.name}: ${labelKey(c.first)} and ${labelKey(c.second)} ${c.overlap ? 'overlap' : 'are back to back'}`);
   if (watch.length) lines.push('Worth a look', ...watch, '');
   lines.push(`Calendar and list for the scheduler: https://${HOME}`);
 
