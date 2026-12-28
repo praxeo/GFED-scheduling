@@ -117,6 +117,17 @@ tr.wk th, tr.wk td { border-top: 1px solid var(--base); }
 .side .totals th, .side .totals td { padding-top: 5px; padding-bottom: 5px; font-size: .88rem; }
 .side .totals thead th { font-size: .8rem; }
 .note { color: var(--ink2); font-size: .85rem; margin: 8px 0 0; }
+.openhead { font-size: 1rem; font-weight: 600; margin: 20px 0 10px; }
+.openhead span { margin-left: 6px; font-size: .88rem; font-weight: 400; color: var(--ink2); }
+.openlist { margin: 0; background: var(--surface); border: 1px solid var(--hair); border-radius: 10px; font-size: .92rem; font-variant-numeric: tabular-nums; }
+.openlist div { display: grid; grid-template-columns: 5.4em 1fr; gap: 8px; padding: 8px 12px; }
+.openlist div + div { border-top: 1px solid var(--hair); }
+.openlist dt { font-weight: 600; }
+.openlist dd { margin: 0; color: var(--open-text); font-weight: 600; }
+.openlist dd span { white-space: nowrap; }
+.openlist i { font-style: normal; font-weight: 400; color: var(--ink2); }
+.side .openlist { font-size: .88rem; }
+.side .openlist div { padding-top: 6px; padding-bottom: 6px; }
 
 .listhead { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; color: var(--ink2); font-size: .9rem; }
 .btn { border: 1px solid var(--ink); background: var(--ink); color: var(--surface); border-radius: 8px; padding: 8px 14px; font-weight: 600; cursor: pointer; flex: none; }

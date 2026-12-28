@@ -2,7 +2,7 @@
 
 A shared shift-request calendar for the Gardendale Freestanding Emergency Department.
 
-The calendar is at https://gfedschedule.com. Physicians open one link, type the shared password and their name, and tap the shifts they want. Each shift takes one person. Everyone sees the same calendar. Totals show each person's shifts, hours, D1/D2/E/N breakdown and weekend shifts. Your own shifts are blue, and **Export my shifts** puts them in Apple, Google or Outlook calendar. The List tab turns the month into plain text for the scheduler, and points out anyone with overlapping shifts or less than 10 hours between them.
+The calendar is at https://gfedschedule.com. Physicians open one link, type the shared password and their name, and tap the shifts they want. Each shift takes one person. Everyone sees the same calendar. Totals show each person's shifts, hours, D1/D2/E/N breakdown and weekend shifts, with the shifts still open listed underneath. Your own shifts are blue, and **Export my shifts** puts them in Apple, Google or Outlook calendar. The List tab turns the month into plain text for the scheduler, and points out anyone with overlapping shifts or less than 10 hours between them.
 
 ## Where it runs
 
