@@ -91,7 +91,7 @@ export class Calendar extends DurableObject {
     return this.sql.exec(`SELECT name FROM claims WHERE day = ? AND shift = ? AND removed_at IS NULL ORDER BY id`, day, shift).toArray().map((r) => r.name);
   }
 
-  /** One person on overlapping or back-to-back shifts. Looks a day past each end, so a night into the 1st counts. */
+  /** One person on shifts that overlap or are too close together. Looks a day past each end, so a night into the 1st counts. */
   clashes(month) {
     const rows = this.sql.exec(`SELECT day, shift, name, key FROM claims WHERE day >= date(?, '-1 day') AND day <= date(?, '+1 month') AND removed_at IS NULL ORDER BY id`, `${month}-01`, `${month}-01`).toArray();
     return findClashes(rows).filter((c) => c.first.startsWith(month) || c.second.startsWith(month));

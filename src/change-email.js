@@ -33,7 +33,7 @@ export function changeEmail({ took, gave, clashes }) {
     lines.push('');
   }
 
-  const watch = clashes.map((c) => `  ${c.name}: ${labelKey(c.first)} and ${labelKey(c.second)} ${c.overlap ? 'overlap' : 'are back to back'}`);
+  const watch = clashes.map((c) => `  ${c.name}: ${labelKey(c.first)} and ${labelKey(c.second)} ${c.gap < 0 ? 'overlap' : c.gap ? `have only ${c.gap} hours between them` : 'are back to back'}`);
   if (watch.length) lines.push('Worth a look', ...watch, '');
   lines.push(`Calendar and list for the scheduler: https://${HOME}`);
 

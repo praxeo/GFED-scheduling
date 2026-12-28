@@ -20,7 +20,7 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - No points, no game, no scoreboard. Instead: hours, a D1/D2/E/N breakdown, and weekends.
 - It must output a list that can be copied and sent to the main scheduler. That is the main point: the scheduler asked for it.
 - The owner is emailed when shifts change.
-- Taking a shift that overlaps or runs straight into another of your own shows a note. It never blocks anything.
+- Taking a shift that overlaps another of your own, or leaves less than 10 hours between the two, shows a note at the bottom of the screen for 12 seconds. It never blocks anything. The 10 hours is the owner's (`OFF` in `src/clashes.js`): it covers Evening then the next Day or D2, Night then D2 that morning, and Day then Night. Exactly 10 hours is fine.
 - **Edit** (change anyone's shifts) is visible to everyone and asks for the admin password. **Add from emails** shows only while editing. The owner wants the password to guide people to the right features. Strict security is not the goal.
 - The admin can paste an email thread and have it fill the calendar. The owner ruled out GPT-OSS 120B for this. It uses Claude, through Cloudflare. A smaller Claude model was tried first and sometimes dropped a whole person, so do not move down to save money: a thread costs about two cents.
 - Open shifts are green so they stand out. Taken shifts are plain, and your own are blue: a soft blue fill, a stronger blue border and dark blue semibold text, in the list, the month grid and Totals alike. With no name typed, nothing is blue.
@@ -40,7 +40,7 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - On screens 1160 px or wider, a month grid sits beside the list (`renderSide`): open, taken and yours for each day's four shifts. Tapping a day goes to it in the list. It never changes a shift. Phones and narrow windows do not show it.
 - On phones (620 px and narrower) the page is pared down: Edit is a text button beside the title, the instructions give way to the line of totals once a name is typed, Export is an icon, the calendar runs edge to edge, and only open shifts and your own have a box. The owner asked for an easier phone screen. The details are the builder's.
 - No days-off markers.
-- The list ends with anyone on overlapping or back-to-back shifts, and leaves that part out when there are none. A gap of four hours (Day then Night, or Evening then the next Day) is not flagged.
+- The list ends with anyone who has less than 10 hours between two shifts, and leaves that part out when there are none.
 - One email covers a burst of changes. It goes out 15 minutes after the last change, or an hour after the first. Anything changed and then put back is left out, and if nothing is left there is no email. The admin's own changes are included and say so.
 - Requests added from emails go on in the order the emails were sent. A shift two people asked for goes to whoever asked first. The admin sees who misses out before adding anything.
 - Two spellings of a name count as two people. Capitals and extra spaces are ignored.
@@ -63,6 +63,6 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - Reading emails (`src/read-requests.js`) only looks. It returns a list, the admin checks it, and a separate request adds it. The answer is cleaned up before use: only real days in that month, each person and day once.
 - The page also compares the names on the emails' "From:" lines with the AI's list, without using the AI, and tells the admin about anyone missing.
 - The emails are not saved anywhere by this app, and the call asks Cloudflare not to log them (`collectLog: false`). Keep it that way.
-- `src/clashes.js` finds overlapping and back-to-back shifts for the note, the list and the email. The server does it because a month's first and last days need the day next to them.
+- `src/clashes.js` finds shifts that overlap or are too close together, for the note, the list and the email. The server does it because a month's first and last days need the day next to them.
 - `src/change-email.js` writes the email. The calendar's Durable Object sends it from an alarm (`changed()` sets it, `alarm()` sends). The address is the secret `NOTIFY_EMAIL`, so it stays out of this repository. If sending fails, it tries again every hour with everything not yet told.
 - `dev/fake-ai.js` runs the real server with a stand-in AI, and keeps emails in memory (`/dev/mail`) instead of sending them. `/dev/second-name` makes a shift with two names, to check the old ones. It must stay out of `test/`, because `node --test` runs every file in there.
