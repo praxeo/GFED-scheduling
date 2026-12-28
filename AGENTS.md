@@ -26,9 +26,10 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - The admin can paste an email thread and have it fill the calendar. The owner ruled out GPT-OSS 120B for this. It uses Claude, through Cloudflare. A smaller Claude model was tried first and sometimes dropped a whole person, so do not move down to save money: a thread costs about two cents.
 - Open shifts are green so they stand out. Taken shifts are plain, and your own are blue: a soft blue fill, a stronger blue border and dark blue semibold text, in the list, the month grid and Totals alike. With no name typed, nothing is blue.
 - Once a name is typed, one line under it sums up their month (`renderMine`). It is a line, not a card or a dashboard.
-- **Export my shifts** makes a calendar file of that person's shifts for the month on screen. It has to say they are requests, not the final schedule.
+- **Export my shifts** makes a calendar file of that person's shifts for the month on screen. It has to say they are requests, not the final schedule. It is a one-time file, not a subscription: the owner was offered a link that updates itself and chose to leave it for now.
 - Taking or giving back a shift shows a message with **Undo** for 8 seconds. No "are you sure" boxes. Undo must never displace someone who took the shift in the meantime.
 - Not wanted: rest-period rules beyond the existing note, deadlines or countdowns, automatic scheduling, accounts, or a redesign.
+- It has to be accessible: aim for WCAG 2.1 level AA, which is what the ADA rule for state and local governments uses. Names stay left-aligned in their boxes, under their headings, as W3C advises for tables.
 - Keep it to one simple screen. An early version with per-person colors, swap requests and warnings was rejected as far too complex.
 
 ## Choices made while building, not confirmed
@@ -55,6 +56,7 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - `SHIFTS` in `public/app.js` holds each shift's start and length, and the times on the page come from it. `src/clashes.js` has the same numbers for the server. A test checks they agree.
 - `public/ics.js` writes the calendar file, in the browser. Its type must be exactly `text/calendar`: with a charset added, iPhones have refused it. The same shift and name always get the same UID, so adding a file twice should not double it. A file is a snapshot: a shift given back later stays in the person's own calendar.
 - `src/worker.js`: the server. One Durable Object holds the whole calendar in SQLite and handles one request at a time, so who was first is never ambiguous.
+- Kept for accessibility, and easy to break: color is never the only sign of open, taken or yours; the message with Undo waits while someone's pointer or keyboard is on it; the boxes around messages (`role="status"`) are always on the page, or screen readers miss them; shifts scroll clear of the headings (`scroll-margin-top`); and the date column can wrap when someone widens the text spacing.
 - A tap on a shift the screen showed as open is refused if someone took it in the meantime, and the person is told who.
 - A removed name is marked removed, not deleted. That feeds "Recent changes" and lets Undo put it back.
 - Undo names the one claim it is about (`id` in `/api/claim`), so it can't reverse a later change. Putting a name back is refused if someone else has the shift, and the person is told who. A tap that changed nothing offers no Undo.

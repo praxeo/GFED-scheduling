@@ -78,10 +78,10 @@ h1 { font-size: 1rem; font-weight: 600; margin: 0 0 10px; }
 table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; background: var(--surface); border: 1px solid var(--hair); border-radius: 10px; }
 thead th { position: sticky; top: 0; z-index: 2; background: var(--surface); text-align: left; font-weight: 650; padding: 8px 6px; border-bottom: 1px solid var(--base); }
 #calendar thead th { padding-left: 12px; } /* in line with the text in the shifts below */
-thead th:first-child { width: 62px; border-top-left-radius: 10px; }
+thead th:first-child { width: 66px; border-top-left-radius: 10px; }
 thead th:last-child { border-top-right-radius: 10px; }
 thead small { display: block; font-weight: 400; color: var(--ink2); font-size: .78rem; }
-tbody th { text-align: left; font-weight: 400; color: var(--ink2); padding: 3px 4px 3px 8px; white-space: nowrap; font-size: .88rem; }
+tbody th { text-align: left; font-weight: 400; color: var(--ink2); padding: 3px 0 3px 8px; font-size: .88rem; }
 tbody th b { color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
 /* Every weekday and every date gets the same width, so the dates line up down the column. */
 #calendar tbody th span { display: inline-block; width: 2.2em; }
@@ -91,7 +91,7 @@ tr.weekend th, tr.weekend td { background: var(--weekend); }
 tr.wk th, tr.wk td { border-top: 1px solid var(--base); }
 
 .slot {
-  display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 32px;
+  display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 32px; scroll-margin-top: 72px; /* clear of the headings, which stay at the top */
   padding: 3px 8px; border-radius: 6px; border: 1px solid var(--open-line); background: var(--open-bg);
   cursor: pointer; text-align: left; font-size: .9rem; line-height: 1.25; font-weight: 600; color: var(--open-text);
 }
@@ -212,7 +212,7 @@ dialog .msg .link { color: inherit; font-weight: 700; }
   .mysum p { font-size: .84rem; }
   .mysum .long { display: none; } /* one line for most names */
   .mysum .hint { display: inline; }
-  .export { justify-content: center; width: 44px; height: 44px; margin: -12px -10px -12px 0; padding: 0; }
+  .export { justify-content: center; width: 44px; height: 32px; margin: -6px -10px -6px 0; padding: 0; }
   .export span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   .adminbar { flex-wrap: wrap; padding: 10px 12px; }
@@ -230,7 +230,7 @@ dialog .msg .link { color: inherit; font-weight: 700; }
   #totals table { width: calc(100% + 24px); }
   table, thead th:first-child, thead th:last-child { border-left: 0; border-right: 0; border-radius: 0; }
   #calendar thead th { padding: 6px 0 6px 8px; font-size: .92rem; }
-  #calendar thead th:first-child { width: 58px; }
+  #calendar thead th:first-child { width: 60px; }
   #calendar tbody th { padding: 2px 0 2px 8px; font-size: .8rem; }
   td { padding: 2px; }
   .slot { min-height: 38px; padding: 3px 5px; border-color: transparent; font-size: .86rem; line-height: 1.2; }
