@@ -1,6 +1,6 @@
 # GFED schedule: project notes
 
-Updated 2026-12-24. `README.md` covers setup.
+Updated 2026-12-28. `README.md` covers setup.
 
 ## This repository is public
 
@@ -22,18 +22,23 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 - Taking a shift that overlaps or runs straight into another of your own shows a note. It never blocks anything.
 - **Edit** (change anyone's shifts) is visible to everyone and asks for the admin password. **Add from emails** shows only while editing. The owner wants the password to guide people to the right features. Strict security is not the goal.
 - The admin can paste an email thread and have it fill the calendar. The owner ruled out GPT-OSS 120B for this. It uses Claude, through Cloudflare. A smaller Claude model was tried first and sometimes dropped a whole person, so do not move down to save money: a thread costs about two cents.
-- Open shifts are green so they stand out. Taken shifts are plain, and your own are blue.
+- Open shifts are green so they stand out. Taken shifts are plain, and your own are blue: a soft blue fill, a stronger blue border and dark blue semibold text, in the list, the month grid and Totals alike. With no name typed, nothing is blue.
+- Once a name is typed, one line under it sums up their month (`renderMine`). It is a line, not a card or a dashboard.
+- **Export my shifts** makes a calendar file of that person's shifts for the month on screen. It has to say they are requests, not the final schedule.
+- Taking or giving back a shift shows a message with **Undo** for 8 seconds. No "are you sure" boxes. Undo must never displace someone who took the shift in the meantime.
+- Not wanted: rest-period rules beyond the existing note, deadlines or countdowns, automatic scheduling, accounts, or a redesign.
 - Keep it to one simple screen. An early version with per-person colors, swap requests and warnings was rejected as far too complex.
 
 ## Choices made while building, not confirmed
 
-- Weekend counts shifts that start on Saturday or Sunday. Friday evening and night do not count.
+- Weekend counts shifts that start on Saturday or Sunday. Friday evening and night do not count. It counts shifts, not weekends, so the line under the name says "4 weekend shifts" (on a phone, "4 weekend").
+- The line under the name replaced a strip that also showed D1, D2 and E. Those are in Totals.
 - A shift with two names counts toward both people's totals.
 - Each shift is worked by exactly one physician, so two names on a shift is flagged in the list.
 - The page opens on the month people are requesting now, which the owner sets (`REQUESTING` in `public/app.js`). Once that month arrives, it opens on next month instead. The arrows reach any month.
 - Totals are listed alphabetically, never ranked.
 - On screens 1160 px or wider, a month grid sits beside the list (`renderSide`): open, taken and yours for each day's four shifts. Tapping a day goes to it in the list. It never changes a shift. Phones and narrow windows do not show it.
-- On phones (620 px and narrower) the page is pared down: Edit is a text button beside the title, the instructions give way to one line of totals once the person has a shift that month, the calendar runs edge to edge, and only open shifts and your own have a box. The owner asked for an easier phone screen. The details are the builder's.
+- On phones (620 px and narrower) the page is pared down: Edit is a text button beside the title, the instructions give way to the line of totals once a name is typed, Export is an icon, the calendar runs edge to edge, and only open shifts and your own have a box. The owner asked for an easier phone screen. The details are the builder's.
 - No days-off markers.
 - The list ends with anyone on overlapping or back-to-back shifts, and leaves that part out when there are none. A gap of four hours (Day then Night, or Evening then the next Day) is not flagged.
 - One email covers a burst of changes. It goes out 15 minutes after the last change, or an hour after the first. Anything changed and then put back is left out, and if nothing is left there is no email. The admin's own changes are included and say so.
@@ -43,9 +48,12 @@ The full-time physicians pick their shifts first, and the main scheduler fills t
 ## How it works
 
 - `public/`: the page. Plain HTML, CSS and JavaScript with no build step. The files are bundled into the Worker as text and it serves them itself (`PAGE` in `src/worker.js`), so a new file has to be added there.
+- `SHIFTS` in `public/app.js` holds each shift's start and length, and the times on the page come from it. `src/clashes.js` has the same numbers for the server. A test checks they agree.
+- `public/ics.js` writes the calendar file, in the browser. Its type must be exactly `text/calendar`: with a charset added, iPhones have refused it. The same shift and name always get the same UID, so adding a file twice should not double it. A file is a snapshot: a shift given back later stays in the person's own calendar.
 - `src/worker.js`: the server. One Durable Object holds the whole calendar in SQLite and handles one request at a time, so who was first is never ambiguous.
 - A tap on a shift the screen showed as open is refused if someone took it in the meantime, and the person is told who. A second tap adds their name.
 - A removed name is marked removed, not deleted. That feeds "Recent changes" and lets Undo restore the original place in line.
+- Undo names the one claim it is about (`id` in `/api/claim`), so it can't reverse a later change. Putting a name back is refused if anyone has signed up for that shift since, and the person is told who. A tap that changed nothing offers no Undo.
 - The page checks for changes every 10 seconds in use, every minute when idle, and never when hidden.
 - The calendar lives at gfedschedule.com, bought through Cloudflare Registrar and attached by `routes` in `wrangler.jsonc`. Its `workers.dev` address still works, with the same data, in case a work network blocks a new domain. `src/address.js` sends www and plain http to https://gfedschedule.com, because the sign-in cookie needs https.
 - The sign-in cookie lasts 180 days and is signed with the password, so changing the password signs everyone out. Twenty wrong tries from one address in 15 minutes locks that address out for up to 15 minutes.

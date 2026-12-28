@@ -23,14 +23,17 @@
   <div class="top">
   <div class="name">
     <label for="nm">Last name</label>
-    <input id="nm" list="names" maxlength="30" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Type your last name">
+    <span class="field"><input id="nm" list="names" maxlength="30" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Type your last name"><button class="clear" id="clear" data-act="clear" aria-label="Clear your name" hidden>&#215;</button></span>
     <datalist id="names"></datalist>
   </div>
   <p class="how" id="how">Tap Open to take a shift. Tap your own name to give it back.</p>
   <p class="tools" id="tools"><button class="btn quiet" data-act="edit">Edit</button></p>
   </div>
   <p class="adminbar" id="editbar" hidden><span><b>Editing.</b> Tap any shift to change who is on it.</span><span class="tools"><button class="btn quiet" data-act="mail">Add from emails</button><button class="btn" data-act="editdone">Done</button></span></p>
-  <dl class="tally" id="tally" aria-label="Your totals this month" hidden></dl>
+  <div class="mysum" id="mysum" hidden>
+    <p id="mytotals"></p>
+    <button class="export" id="export" data-act="export" title="Export my shifts"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 16.5h-3a1.5 1.5 0 0 1-1.5-1.5V5.5A1.5 1.5 0 0 1 4.5 4h11A1.5 1.5 0 0 1 17 5.5V9M3 8h14M6.5 2.5v3M13.5 2.5v3M13.5 11.5v6M11 15.2l2.5 2.5 2.5-2.5"/></svg><span>Export my shifts</span></button>
+  </div>
   <p class="status" id="status" role="status" hidden></p>
 
   <div class="bar">
@@ -100,6 +103,7 @@
   </div>
 </dialog>
 <div class="toast" id="toast" role="status" hidden></div>
+<script src="/ics.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

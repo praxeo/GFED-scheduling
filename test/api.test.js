@@ -17,7 +17,7 @@ const call = (path, { body, headers = {}, auth = true } = {}) => fetch(BASE + pa
   headers: { ...(body && { 'Content-Type': 'application/json' }), ...(auth && cookie && { Cookie: cookie }), ...headers },
   body: body && JSON.stringify(body),
 });
-const claim = async (action, day, shift, name, sawOpen) => (await call('/api/claim', { body: { action, day, shift, name, sawOpen } })).json();
+const claim = async (action, day, shift, name, sawOpen, id) => (await call('/api/claim', { body: { action, day, shift, name, sawOpen, id } })).json();
 const cookiesFrom = (res) => res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
 const asAdmin = (body, jar = adminCookie) => call('/api/claim', { auth: false, headers: { Cookie: jar }, body: { admin: true, ...body } });
 const month = async (m) => (await call(`/api/month?m=${m}`)).json();
@@ -34,7 +34,7 @@ before(async () => {
 after(() => { try { process.kill(-server.pid); } catch { /* already gone */ } rmSync(dir, { recursive: true, force: true }); });
 
 test('the page and its files are served, with the security headers', async () => {
-  for (const [path, type, file] of [['/', 'text/html', 'index.html'], ['/style.css', 'text/css', 'style.css'], ['/app.js', 'text/javascript', 'app.js'], ['/favicon.svg', 'image/svg+xml', 'favicon.svg']]) {
+  for (const [path, type, file] of [['/', 'text/html', 'index.html'], ['/style.css', 'text/css', 'style.css'], ['/app.js', 'text/javascript', 'app.js'], ['/ics.js', 'text/javascript', 'ics.js'], ['/favicon.svg', 'image/svg+xml', 'favicon.svg']]) {
     const res = await call(path, { auth: false });
     assert.equal(res.status, 200, path);
     assert.ok(res.headers.get('content-type').startsWith(type), path);
@@ -70,14 +70,69 @@ test('take a shift, share it, give it back', async () => {
   assert.deepEqual((await month('2027-02')).claims['2027-02-01|D'], ['Dr. B']);
 });
 
-test('undo restores the original place and leaves later sign-ups alone', async () => {
+test('undoing a release restores the original place in line', async () => {
   await claim('add', '2027-02-02', 'N', 'Dr. A', true);
   await claim('add', '2027-02-02', 'N', 'Dr. B', false);
-  await claim('remove', '2027-02-02', 'N', 'Dr. A');
-  await claim('add', '2027-02-02', 'N', 'Dr. C', false);
-  assert.equal((await claim('restore', '2027-02-02', 'N', 'Dr. A')).result, 'restored');
-  assert.deepEqual((await month('2027-02')).claims['2027-02-02|N'], ['Dr. A', 'Dr. B', 'Dr. C']);
+  const { id } = await claim('remove', '2027-02-02', 'N', 'Dr. A');
+  assert.equal((await claim('restore', '2027-02-02', 'N', 'Dr. A', false, id)).result, 'restored');
+  assert.deepEqual((await month('2027-02')).claims['2027-02-02|N'], ['Dr. A', 'Dr. B']);
   assert.equal((await claim('restore', '2027-02-03', 'N', 'Dr. A')).result, 'too_late');
+});
+
+test('undoing a release never displaces someone who claimed the shift in the meantime', async () => {
+  for (const [day, stays, sendId] of [['2027-02-11', [], true], ['2027-02-12', ['Dr. B'], true], ['2027-02-13', [], false]]) { // left open, still shared, and a page from before undo sent ids
+    await claim('add', day, 'N', 'Dr. A', true);
+    for (const n of stays) await claim('add', day, 'N', n, false);
+    const { id } = await claim('remove', day, 'N', 'Dr. A');
+    await claim('add', day, 'N', 'Dr. C', !stays.length);
+    const out = await claim('restore', day, 'N', 'Dr. A', false, sendId ? id : undefined);
+    assert.deepEqual([out.result, out.names], ['taken', ['Dr. C']], day);
+    assert.deepEqual(out.data.claims[`${day}|N`], [...stays, 'Dr. C'], 'and the answer carries the shift as it is now');
+  }
+});
+
+test('undoing a claim takes back that claim only', async () => {
+  const at = ['2027-02-14', 'E'], on = async () => (await month('2027-02')).claims[at.join('|')];
+  const first = await claim('add', ...at, 'Dr. A', true);
+  assert.ok(Number.isInteger(first.id));
+  assert.equal((await claim('add', ...at, 'dr. a', true)).id, null, 'already on it, so there is nothing to undo');
+  await claim('add', ...at, 'Dr. B', false);
+  await claim('remove', ...at, 'Dr. A', false, first.id);
+  assert.deepEqual(await on(), ['Dr. B'], 'a colleague who joined stays');
+
+  const again = await claim('add', ...at, 'Dr. A', false); // taken again, say on another device
+  assert.equal((await claim('remove', ...at, 'Dr. A', false, first.id)).id, null, 'the old undo finds nothing left to take back');
+  assert.deepEqual(await on(), ['Dr. B', 'Dr. A']);
+  assert.notEqual(again.id, first.id);
+  assert.equal((await claim('remove', ...at, 'Dr. B', false, again.id)).id, null, 'an id only works with its own name');
+  assert.equal((await claim('remove', '2027-02-15', 'E', 'Dr. A', false, again.id)).id, null, 'and its own shift');
+  assert.deepEqual(await on(), ['Dr. B', 'Dr. A']);
+});
+
+test('undoing a release leaves alone a removal that someone else made', async () => {
+  const at = ['2027-02-16', 'D'];
+  await claim('add', ...at, 'Dr. A', true);
+  const mine = await claim('remove', ...at, 'Dr. A');
+  const retaken = await claim('add', ...at, 'Dr. A', true);
+  await claim('remove', ...at, 'Dr. A', false, retaken.id); // a second, separate release
+  assert.equal((await claim('remove', ...at, 'Dr. A')).id, null, 'a stale tap on a shift already given up changes nothing');
+  await claim('restore', ...at, 'Dr. A', false, mine.id);
+  const log = (await (await call('/api/log')).json()).filter((r) => r.day === at[0]).map((r) => r.did).sort();
+  assert.deepEqual(log, ['gave back', 'took', 'took'], 'only the first release was undone');
+});
+
+test('an undo racing a new claim never leaves the newcomer behind', async () => {
+  for (let i = 0; i < 6; i++) {
+    const at = [`2027-02-${20 + i}`, 'D2'];
+    await claim('add', ...at, 'Dr. A', true);
+    const { id } = await claim('remove', ...at, 'Dr. A');
+    const race = [() => claim('restore', ...at, 'Dr. A', false, id), () => claim('add', ...at, 'Dr. C', true)], order = i % 2 ? [1, 0] : [0, 1];
+    const outs = []; await Promise.all(order.map(async (n) => { outs[n] = await race[n](); }));
+    const [undo, taken] = outs;
+    const names = (await month('2027-02')).claims[at.join('|')];
+    assert.deepEqual(names, undo.result === 'restored' ? ['Dr. A'] : ['Dr. C'], 'exactly one of them has it');
+    assert.equal(taken.result, undo.result === 'restored' ? 'taken' : 'added');
+  }
 });
 
 test('when many people tap the same open shift at once, exactly one gets it and the rest are told', async () => {
@@ -112,7 +167,7 @@ test('the change log shows who took and gave back what', async () => {
 
 test('nonsense is refused', async () => {
   const ok = { action: 'add', day: '2027-02-10', shift: 'D', name: 'Dr. A' };
-  for (const bad of [{ day: '2027-02-30' }, { day: 'x' }, { shift: 'X' }, { name: '   ' }, { name: 'x'.repeat(31) }, { name: 5 }, { action: 'wipe' }]) {
+  for (const bad of [{ day: '2027-02-30' }, { day: 'x' }, { shift: 'X' }, { name: '   ' }, { name: 'x'.repeat(31) }, { name: 5 }, { action: 'wipe' }, { action: 'remove', id: '1' }, { action: 'restore', id: 1.5 }]) {
     assert.equal((await call('/api/claim', { body: { ...ok, ...bad } })).status, 400, JSON.stringify(bad));
   }
   assert.equal((await call('/api/month?m=2027-13')).status, 400);
