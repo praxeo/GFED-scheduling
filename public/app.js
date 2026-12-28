@@ -1,9 +1,11 @@
 const SHIFTS = [
-  { id: 'D',  name: 'Day',     short: 'D1', time: '6a–4p',  hours: 10 },
-  { id: 'D2', name: 'D2',      short: 'D2', time: '10a–8p', hours: 10 },
-  { id: 'E',  name: 'Evening', short: 'E',  time: '4p–2a',  hours: 10 },
-  { id: 'N',  name: 'Night',   short: 'N',  time: '8p–6a',  hours: 10 },
+  { id: 'D',  name: 'Day',     short: 'D1', start: 6,  hours: 10 },
+  { id: 'D2', name: 'D2',      short: 'D2', start: 10, hours: 10 },
+  { id: 'E',  name: 'Evening', short: 'E',  start: 16, hours: 10 },
+  { id: 'N',  name: 'Night',   short: 'N',  start: 20, hours: 10 },
 ];
+const clock = (h) => `${h % 12 || 12}${h % 24 < 12 ? 'a' : 'p'}`;
+for (const s of SHIFTS) s.time = `${clock(s.start)}–${clock(s.start + s.hours)}`; // '8p–6a'
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const NAME_STORE = 'gfed-name';
@@ -12,6 +14,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+const has = (names) => `${names.join(' and ')} ${names.length > 1 ? 'have' : 'has'}`;
 
 // The month people are requesting now, which the owner sets. Once it arrives, the page opens on next month instead.
 const REQUESTING = new Date(2027, 3, 1); // April 2027 (months count from 0)
@@ -26,6 +29,8 @@ function label(key) {
   const [ds, sid] = key.split('|'); const [y, m, d] = ds.split('-').map(Number);
   return `${SHIFTS.find((s) => s.id === sid).name}, ${DOW[new Date(y, m - 1, d).getDay()]} ${MONTHS[m - 1].slice(0, 3)} ${d}`;
 }
+/** 'April 14 Night shift', for messages about one shift */
+function shiftName(key) { const [ds, sid] = key.split('|'); return `${MONTHS[+ds.slice(5, 7) - 1]} ${+ds.slice(8)} ${SHIFTS.find((s) => s.id === sid).name} shift`; }
 
 /* ---------- Talking to the server ---------- */
 class SignedOut extends Error {}
@@ -90,17 +95,18 @@ $('gate').addEventListener('submit', async (e) => {
 
 /* ---------- Taking and giving back shifts ---------- */
 let timer = null;
-function toast(msg, undo, seconds = 6) {
+function toast(msg, undo, seconds = undo ? 8 : 6) {
   const t = $('toast'); t.innerHTML = `<span>${esc(msg)}</span>`;
   if (undo) { const b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = () => { t.hidden = true; undo(); }; t.appendChild(b); }
   t.hidden = false; clearTimeout(timer); timer = setTimeout(() => { t.hidden = true; }, seconds * 1000);
 }
-async function send(key, name, action, { sawOpen = false, admin = false } = {}) {
+/** `id` is for Undo: it limits the change to the one claim being undone. */
+async function send(key, name, action, { admin = false, id } = {}) {
   if (busy.has(key)) return null;
   busy.add(key); render();
   const [day, shift] = key.split('|');
   try {
-    const res = await api('/api/claim', { day, shift, name, action, sawOpen, admin });
+    const res = await api('/api/claim', { day, shift, name, action, admin, id });
     if (res.status === 403 && admin) { busy.delete(key); leaveAdmin(ENDED); return null; }
     if (!res.ok) throw new Error(res.status);
     const out = await res.json();
@@ -122,22 +128,34 @@ function headsUp(out, key, name, whose) {
   const part = (overlap, words) => { const l = hits.filter((c) => c.overlap === overlap).map((c) => label(c.first === key ? c.second : c.first)); return l.length ? [`${words} ${whose} ${l.join(' and ')}`] : []; };
   return hits.length ? ` Heads up: it ${[...part(true, 'overlaps'), ...part(false, 'is back to back with')].join(' and ')}.` : '';
 }
+/** Undo for a name that came off: only if that left the shift open. One from before the one-person rule may still have the other name on it. */
+const ifOpen = (out, key, undo) => (out.data.claims[key] ? null : undo);
 async function tap(key) {
   if (state.editing) { openEdit(key); return; }
   const me = myName();
   if (!me) { toast('Type your last name at the top first.'); $('nm').focus(); return; }
   const names = state.claims[key] || [];
   if (names.some((n) => same(n, me))) {
-    if (await send(key, me, 'remove')) {
-      toast(`Gave back ${label(key)}.`, async () => { if ((await send(key, me, 'restore'))?.result === 'too_late') toast('Too late to undo. Tap the shift to take it again.'); });
-    }
+    const out = await send(key, me, 'remove');
+    if (out?.id === null) toast(`You were already off the ${shiftName(key)}.`);
+    else if (out) toast(`${shiftName(key)} released.`, ifOpen(out, key, () => undoRelease(key, me, out.id)));
     return;
   }
-  const out = await send(key, me, 'add', { sawOpen: names.length === 0 });
+  if (names.length) { toast(`${has(names)} the ${shiftName(key)}. Each shift takes one person.`); return; }
+  const out = await send(key, me, 'add');
   if (!out) return;
-  if (out.result === 'taken') { toast(`${out.names.join(' and ')} just took ${label(key)}. Tap it again to add your name too.`); return; }
+  if (out.result === 'taken') { toast(`${out.names.join(' and ')} just took the ${shiftName(key)}.`); return; }
+  if (out.id === null) { toast(`You already have the ${shiftName(key)}.`); return; }
   const watch = headsUp(out, key, me, 'your');
-  toast((out.names.length ? `Added you to ${label(key)} with ${out.names.join(' and ')}.` : `${label(key)} is yours.`) + watch, () => send(key, me, 'remove'), watch ? 12 : 6);
+  toast(`${shiftName(key)} is yours.${watch}`, () => undoClaim(key, me, out.id), watch ? 12 : 8);
+}
+async function undoClaim(key, me, id) {
+  if (await send(key, me, 'remove', { id })) toast(`Undone. You’re off the ${shiftName(key)}.`);
+}
+async function undoRelease(key, me, id) {
+  const out = await send(key, me, 'restore', { id });
+  if (out) toast(out.result === 'taken' ? `${out.names.join(' and ')} took the ${shiftName(key)} before you hit Undo, so it wasn’t changed.`
+    : out.result === 'too_late' ? 'Too late to undo. Tap the shift to take it again.' : `Undone. The ${shiftName(key)} is yours again.`);
 }
 
 /* ---------- Admin: everyone sees Edit, and the admin password opens it. Add from emails is inside. ---------- */
@@ -153,6 +171,8 @@ function openEdit(key) {
 function renderEdit() {
   if (!editing || !state.claims) return;
   const names = state.claims[editing] || [], wait = busy.has(editing) ? ' disabled' : '';
+  $('editform').hidden = names.length > 0; $('editfull').hidden = !names.length;
+  $('editfull').textContent = `Each shift takes one person. To give it to someone else, remove ${names.join(' and ')} first.`;
   $('editnames').innerHTML = names.map((n, i) => `<li><span>${esc(n)}</span><button class="btn quiet" data-act="takeoff" data-i="${i}" aria-label="Remove ${esc(n)}"${wait}>Remove</button></li>`).join('') || '<li><span class="none">Open. Nobody is on this shift.</span></li>';
 }
 function editNote(msg, undo) {
@@ -161,21 +181,25 @@ function editNote(msg, undo) {
 }
 async function takeOff(key, name) {
   editNote('');
-  if (!(await send(key, name, 'remove', { admin: true }))) return;
-  editNote(`Removed ${name}.`, async () => {
+  const off = await send(key, name, 'remove', { admin: true });
+  if (!off) return;
+  if (off.id === null) { editNote(`${name} was already off this shift.`); return; }
+  editNote(`Removed ${name}.`, ifOpen(off, key, async () => {
     editNote('');
-    const out = await send(key, name, 'restore', { admin: true });
-    if (out) editNote(out.result === 'too_late' ? 'Too late to undo. Add the name again.' : `Put ${name} back.`);
-  });
+    const out = await send(key, name, 'restore', { admin: true, id: off.id });
+    if (out) editNote(out.result === 'taken' ? `${out.names.join(' and ')} took this shift in the meantime, so ${name} was not put back.`
+      : out.result === 'too_late' ? 'Too late to undo. Add the name again.' : `Put ${name} back.`);
+  }));
 }
 $('editform').addEventListener('submit', async (e) => {
   e.preventDefault();
   const name = $('editname').value.trim().replace(/\s+/g, ' ');
   if (!name) { $('editname').focus(); return; }
-  if ((state.claims[editing] || []).some((n) => same(n, name))) { editNote(`${name} is already on this shift.`); return; }
   editNote('');
   const key = editing, out = await send(key, name, 'add', { admin: true });
-  if (out) { $('editname').value = ''; editNote(`Added ${name}.${headsUp(out, key, name, 'their')}`); }
+  if (!out) return;
+  if (out.result === 'taken') { editNote(`${out.names.join(' and ')} just took this shift, so ${name} was not added.`); return; }
+  $('editname').value = ''; editNote(out.id === null ? `${name} is already on this shift.` : `Added ${name}.${headsUp(out, key, name, 'their')}`);
 });
 $('editdlg').addEventListener('close', () => {
   const key = editing; editing = null;
@@ -228,40 +252,42 @@ $('mailform').addEventListener('submit', async (e) => {
   $('mailread').disabled = false; $('mailmsg').textContent = msg;
 });
 function renderMail() {
-  const [y, m] = mail.month.split('-').map(Number), on = new Map(Object.entries(mail.claims).map(([k, names]) => [k, [...names]]));
-  let total = 0, fresh = 0;
+  const [y, m] = mail.month.split('-').map(Number), asked = new Map(), lost = []; // asked: who gets each open shift. The server goes in the same order.
+  let total = 0, have = 0;
+  mail.out = new Set(); // the same requests, for `addMail` to know what the admin was already told
   const rows = mail.people.map((p) => {
     let n = 0;
     const lines = SHIFTS.filter((s) => p[s.id].length).map((s) => {
       for (const d of p[s.id]) {
-        const k = `${mail.month}-${pad(d)}|${s.id}`, names = on.get(k) || []; n++;
-        if (!names.some((x) => same(x, p.name))) { fresh++; on.set(k, [...names, p.name]); }
+        const k = `${mail.month}-${pad(d)}|${s.id}`, on = mail.claims[k], first = asked.get(k); n++;
+        if (on?.some((x) => same(x, p.name))) have++;
+        else if (on || first) { mail.out.add(`${k}|${p.name}`); lost.push(`${esc(p.name)}: ${esc(label(k))} (${esc(on ? has(on) + ' it' : first + ' asked first')})`); }
+        else asked.set(k, p.name);
       }
       return `<p class="days"><span>${s.name}</span><span>${p[s.id].join(', ')}</span></p>`;
     });
     total += n;
     return `<li><b>${esc(p.name)}</b> ${n ? count(n) : 'no shifts'}${lines.join('')}${p.note ? `<p class="says">${esc(p.note)}</p>` : ''}</li>`;
   });
-  const asked = (k) => mail.people.some((p) => p[k.split('|')[1]].includes(+k.slice(8, 10)));
-  const two = [...on].filter(([k, names]) => names.length > 1 && asked(k)).sort();
-  const flags = [];
+  const flags = [], fresh = asked.size;
   if (mail.missed.length) flags.push(`<p><b>Check these emails yourself:</b> ${esc(mail.missed.join(', '))} wrote one, but nothing from it is in this list.</p>`);
-  if (two.length) flags.push(`<p><b>More than one name:</b> ${two.map(([k, names]) => `${esc(label(k))} (${esc(names.join(', '))})`).join('; ')}</p>`);
-  if (fresh < total) flags.push(`<p>${fresh ? `${total - fresh} of these ${total - fresh === 1 ? 'is' : 'are'} already on the calendar and will be skipped.` : 'All of these are already on the calendar.'}</p>`);
+  if (lost.length) flags.push(`<p><b>Will not be added, because each shift takes one person:</b> ${lost.join('; ')}</p>`);
+  if (have) flags.push(`<p>${have < total ? `${have} of these ${have === 1 ? 'is' : 'are'} already on the calendar and will be skipped.` : 'All of these are already on the calendar.'}</p>`);
   $('mailsum').textContent = `${MONTHS[m - 1]} ${y}: ${count(total)}`;
   $('mailpeople').innerHTML = rows.join(''); $('mailflags').innerHTML = flags.join('');
   $('mailaddmsg').textContent = ''; $('mailadd').textContent = `Add ${count(fresh)}`; $('mailadd').disabled = !fresh;
   mailStep(true); $('maildlg').scrollTop = 0; $('mailsum').focus();
 }
 async function addMail() {
-  const { month, people: list } = mail; $('mailadd').disabled = true; $('mailaddmsg').textContent = '';
+  const { month, people: list, out } = mail; $('mailadd').disabled = true; $('mailaddmsg').textContent = '';
   try {
     const res = await api('/api/add-many', { month, people: list }, 30);
     if (res.status === 403) { leaveAdmin(ENDED); return; }
     if (!res.ok) throw new Error(res.status);
-    const { ids } = await res.json(), [y, m] = month.split('-').map(Number);
+    const { ids, taken } = await res.json(), [y, m] = month.split('-').map(Number);
+    const late = taken.filter((r) => !out.has(`${r.day}|${r.shift}|${r.name}`)); // taken by someone while the admin was checking the list
     $('mailtext').value = ''; $('maildlg').close(); state.tab = 'calendar'; showMonth(y, m - 1);
-    toast(`Added ${count(ids.length)} to ${MONTHS[m - 1]}.`, () => undoMail(ids), 30);
+    toast(`Added ${count(ids.length)} to ${MONTHS[m - 1]}.${late.length ? ` Left out, because someone else just took the shift: ${late.map((r) => `${r.name}: ${label(`${r.day}|${r.shift}`)}`).join('; ')}.` : ''}`, () => undoMail(ids), 30);
   } catch (e) {
     if (e instanceof SignedOut) return;
     $('mailadd').disabled = false; $('mailaddmsg').textContent = 'Couldn’t confirm that was saved. Try again. Nothing gets added twice.';
@@ -296,11 +322,16 @@ function totals(person) {
 const COLS = [['Shifts', (t) => t.shifts], ['Hours', (t) => t.hours], ...SHIFTS.map((s) => [s.short, (t) => t.by[s.id]]), ['Weekend', (t) => t.weekend]];
 
 /* ---------- Drawing the page ---------- */
-function renderTally() {
-  const me = myName(), t = me && totals(me);
-  document.body.classList.toggle('started', !!t && t.shifts > 0); // on a phone, their totals then take the place of the instructions
-  $('tally').hidden = !me; if (!me) return;
-  $('tally').innerHTML = COLS.map(([name, get]) => `<div><dt>${name}</dt><dd>${get(t)}</dd></div>`).join('');
+/* One line about the person's month. On a phone it takes the place of the instructions, so nothing moves when it appears. */
+function renderMine() {
+  const me = myName(), some = (n, what) => `<b>${n}</b>\u00a0${what}${n === 1 ? '' : 's'}`;
+  document.body.classList.toggle('named', !!me); $('clear').hidden = !me; $('mysum').hidden = !me;
+  $('mysum').classList.toggle('loading', !state.claims); // keeps its space while the next month loads, so the arrows stay put
+  if (!me || !state.claims) return;
+  const t = totals(me);
+  const facts = t.shifts ? [some(t.shifts, 'shift'), some(t.hours, 'hour'), some(t.by.N, 'night'), `<b>${t.weekend}</b>\u00a0weekend<span class="long">\u00a0shift${t.weekend === 1 ? '' : 's'}</span>`] : [`no shifts in ${MONTHS[state.month]} yet<span class="hint">. Tap Open to take one.</span>`];
+  $('mytotals').innerHTML = [`<b class="who">${esc(people().find((n) => same(n, me)) || me)}</b>`, ...facts].join('\u00a0· '); // the line can wrap after a dot, never before one
+  $('export').hidden = !t.shifts;
 }
 
 // On a phone a shift box fits about eight letters, so longer names get smaller text there instead of breaking mid-word.
@@ -316,9 +347,9 @@ function renderCalendar() {
     h += `<tr class="${dow === 0 || dow === 6 ? 'weekend' : ''}${dow === 0 && d > 1 ? ' wk' : ''}"><th scope="row">${DOW[dow]} <b>${d}</b></th>`;
     for (const s of SHIFTS) {
       const k = `${ym()}-${pad(d)}|${s.id}`, who = state.claims[k];
-      const cls = !who ? '' : me && who.some((n) => same(n, me)) ? ' taken mine' : ' taken';
+      const mine = !!who && !!me && who.some((n) => same(n, me)), cls = !who ? '' : mine ? ' taken mine' : ' taken';
       const inner = !who ? '<span>Open</span>' : who.map((n, i) => `<span class="${me && same(n, me) ? 'me' : ''}${i ? ' also' : ''}${fit(n)}">${i ? '<i>+ </i>' : ''}${esc(n)}</span>`).join('');
-      h += `<td><button class="slot${cls}" data-act="slot" data-key="${k}"${busy.has(k) ? ' aria-busy="true"' : ''} aria-label="${esc(label(k))}, ${who ? esc(who.join(' and ')) : 'open'}">${inner}</button></td>`;
+      h += `<td><button class="slot${cls}" data-act="slot" data-key="${k}"${busy.has(k) ? ' aria-busy="true"' : ''} aria-label="${esc(label(k))}, ${who ? esc(who.join(' and ')) : 'open'}${mine ? ', your shift' : ''}">${inner}</button></td>`;
     }
     h += '</tr>';
   }
@@ -333,16 +364,17 @@ function renderSide() {
   let h = DOW.map((d) => `<div class="dow">${d}</div>`).join('');
   for (let i = 0; i < blank; i++) h += `<div class="day off"></div>`;
   for (let d = 1; d <= daysIn(); d++) {
-    const dow = (blank + d - 1) % 7, open = [];
+    const dow = (blank + d - 1) % 7, open = [], mine = [];
     const marks = SHIFTS.map((s) => {
       const who = state.claims[`${ym()}-${pad(d)}|${s.id}`]; if (!who) open.push(s.name);
-      return mark(!who ? ' open' : me && who.some((n) => same(n, me)) ? ' mine' : '', s.short);
+      if (!me || !who?.some((n) => same(n, me))) return mark(who ? '' : ' open', s.short);
+      mine.push(s.name); return mark(' mine', s.short);
     });
-    h += `<button class="day${dow === 0 || dow === 6 ? ' off' : ''}" data-act="day" data-day="${d}" aria-label="${DOW[dow]} ${d}, ${open.length ? `open: ${open.join(', ')}` : 'all taken'}"><b>${d}</b><span class="marks">${marks.join('')}</span></button>`;
+    h += `<button class="day${dow === 0 || dow === 6 ? ' off' : ''}${mine.length ? ' working' : ''}" data-act="day" data-day="${d}" aria-label="${DOW[dow]} ${d}, ${mine.length ? `yours: ${mine.join(', ')}; ` : ''}${open.length ? `open: ${open.join(', ')}` : 'all taken'}"><b>${d}</b><span class="marks">${marks.join('')}</span></button>`;
   }
   for (let i = blank + daysIn(); i % 7; i++) h += `<div class="day off"></div>`;
   const focused = document.activeElement?.dataset?.day;
-  $('side').innerHTML = `<h2>${MONTHS[state.month]} at a glance</h2><div class="grid">${h}</div><p class="key"><span>${mark(' open', 'D1')}Open</span><span>${mark('', 'D1')}Taken</span>${me ? `<span>${mark(' mine', 'D1')}Yours</span>` : ''}</p>${
+  $('side').innerHTML = `<h2>${MONTHS[state.month]} at a glance</h2><div class="grid">${h}</div><p class="key"><span>${mark(' open', 'D1')}Open</span><span>${mark('', 'D1')}Taken</span>${me ? `<span>${mark(' mine', 'D1')}My shifts</span>` : ''}</p>${
     state.tab === 'totals' ? '' : `<h2>${MONTHS[state.month]} totals</h2>${totalsTable()}`}`; // no need for them twice when the Totals tab is open
   if (focused) $('side').querySelector(`[data-day="${focused}"]`)?.focus({ preventScroll: true });
 }
@@ -359,7 +391,7 @@ function totalsTable() {
   const cls = (i) => (i === 2 || i === 6 ? 'n g' : 'n');
   const shared = Object.values(state.claims).some((names) => names.length > 1);
   return `<table class="totals"><thead><tr><th scope="col">Name</th>${COLS.map(([n], i) => `<th scope="col" class="${cls(i)}">${n}</th>`).join('')}</tr></thead><tbody>${
-    rows.map(([p, t]) => `<tr class="${me && same(p, me) ? 'me' : ''}"><th scope="row">${esc(p)}</th>${COLS.map(([, get], i) => `<td class="${cls(i)}">${get(t)}</td>`).join('')}</tr>`).join('')
+    rows.map(([p, t]) => `<tr class="${me && same(p, me) ? 'me' : ''}"><th scope="row">${esc(p)}${me && same(p, me) ? '<span class="sr"> (you)</span>' : ''}</th>${COLS.map(([, get], i) => `<td class="${cls(i)}">${get(t)}</td>`).join('')}</tr>`).join('')
   }</tbody></table><p class="note">Weekend means shifts that start on Saturday or Sunday.${shared ? ' A shift with two names counts for both people.' : ''}</p>`;
 }
 function renderTotals() { $('totals').innerHTML = totalsTable(); }
@@ -394,9 +426,9 @@ function render() {
   for (const id of ['how', 'tools']) $(id).hidden = state.editing;
   $('editbar').hidden = !state.editing; $('lock').hidden = !state.admin;
   $('side').hidden = !state.claims;
-  if (!state.claims) { $('tally').hidden = true; return; }
+  if (!state.claims) { renderMine(); return; }
   $('names').innerHTML = state.people.map((p) => `<option value="${esc(p)}">`).join('');
-  renderTally(); renderCalendar(); renderSide(); renderTotals(); renderEdit();
+  renderMine(); renderCalendar(); renderSide(); renderTotals(); renderEdit();
   const text = listText(); if ($('out').value !== text) $('out').value = text;
   if ($('log').open) loadLog();
 }
@@ -418,6 +450,18 @@ async function loadLog() {
 }
 $('log').addEventListener('toggle', () => { if ($('log').open) loadLog(); });
 
+/* The person's shifts in the month on screen, as a file their own calendar can open. Made here, not on the server. */
+function exportMine() {
+  const me = myName(), mine = [];
+  for (let d = 1; d <= daysIn(); d++) for (const shift of SHIFTS) {
+    const day = `${ym()}-${pad(d)}`; if (state.claims[`${day}|${shift.id}`]?.some((n) => same(n, me))) mine.push({ day, shift });
+  }
+  const a = document.createElement('a'), url = URL.createObjectURL(new Blob([icsFile(me, mine)], { type: 'text/calendar' })); // iPhones have refused the file when the type also names a charset
+  a.href = url; a.download = `gfed-requested-shifts-${ym()}-${me.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')}.ics`;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60e3);
+  toast(`Exported ${count(mine.length)} for ${MONTHS[state.month]}. These are requests, not the final schedule.`);
+}
+
 function showMonth(year, month) { Object.assign(state, { year, month, claims: null, rev: null }); render(); refresh(); }
 function move(by) { const d = new Date(state.year, state.month + by, 1); showMonth(d.getFullYear(), d.getMonth()); }
 document.addEventListener('click', (e) => {
@@ -436,6 +480,8 @@ document.addEventListener('click', (e) => {
     case 'mailadd': addMail(); return;
     case 'takeoff': takeOff(editing, state.claims[editing][+b.dataset.i]); return;
     case 'close': b.closest('dialog').close(); return;
+    case 'export': exportMine(); return;
+    case 'clear': $('nm').value = ''; nameChanged(); $('nm').focus(); return;
     case 'copy': {
       const t = $('out'); t.select();
       navigator.clipboard.writeText(t.value).then(() => toast('Copied. Paste it into an email.'), () => toast('Select the list and copy it by hand.'));
@@ -445,5 +491,6 @@ document.addEventListener('click', (e) => {
 
 const store = { get: () => { try { return localStorage.getItem(NAME_STORE) || ''; } catch { return ''; } }, set: (v) => { try { localStorage.setItem(NAME_STORE, v); } catch { /* private browsing */ } } };
 $('nm').value = store.get();
-$('nm').addEventListener('input', () => { store.set(myName()); if (state.claims) { renderTally(); renderCalendar(); renderSide(); renderTotals(); } });
+function nameChanged() { store.set(myName()); renderMine(); if (state.claims) { renderCalendar(); renderSide(); renderTotals(); } }
+$('nm').addEventListener('input', nameChanged);
 render(); refresh();

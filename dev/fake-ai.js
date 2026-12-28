@@ -1,5 +1,6 @@
 // The real Worker with a stand-in AI that costs nothing: it answers with whatever was pasted, so a check writes the reply itself.
 // Emails about changes are kept in memory instead of sent, wait seconds instead of minutes, and can be read at /dev/mail.
+// /dev/second-name puts a second name on a shift, which the real calendar allowed until December 2026. Shifts like that may still exist.
 import worker, { Calendar as RealCalendar } from '../src/worker.js';
 
 export class Calendar extends RealCalendar {
@@ -8,6 +9,7 @@ export class Calendar extends RealCalendar {
     super(ctx, { ...env, EMAIL: { async send(m) { box.push(m); if (m.text.includes('Bounce') && box.filter((x) => x.text.includes('Bounce')).length === 1) throw Object.assign(new Error('no'), { code: 'E_DELIVERY_FAILED' }); } } });
     this.box = box; this.mail = { quiet: 1500, most: 4000, retry: 1000 };
   }
+  secondName({ day, shift, name }) { this.put(day, shift, name, false, Date.now()); this.changed(); }
   outbox() { return { waiting: this.mailSince() !== undefined, mail: this.box }; }
 }
 
@@ -27,7 +29,9 @@ const AI = {
 };
 export default {
   async fetch(request, env, ctx) {
-    if (new URL(request.url).pathname === '/dev/mail') return Response.json(await env.CALENDAR.get(env.CALENDAR.idFromName('gardendale')).outbox());
+    const path = new URL(request.url).pathname, calendar = env.CALENDAR.get(env.CALENDAR.idFromName('gardendale'));
+    if (path === '/dev/mail') return Response.json(await calendar.outbox());
+    if (path === '/dev/second-name') { await calendar.secondName(await request.json()); return new Response(null, { status: 204 }); }
     return worker.fetch(request, { ...env, AI }, ctx);
   },
 };

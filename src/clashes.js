@@ -1,4 +1,4 @@
-const STARTS = { D: 6, D2: 10, E: 16, N: 20 }, LENGTH = 10; // hours
+export const STARTS = { D: 6, D2: 10, E: 16, N: 20 }, LENGTH = 10; // hours. The page has its own copy in SHIFTS (public/app.js), and a test checks they agree.
 
 /**
  * Pairs of shifts one person can't comfortably work: they overlap, or the second starts the moment the first ends.
